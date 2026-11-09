@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Account insights · CLIProxyAPI</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #fcfcfb;
+  --surface-2: #f3f2ee;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --ring: rgba(11, 11, 11, 0.10);
+  --accent: #2a78d6;
+  --track: #cde2fb;
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --other: #b9b8b1;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --shadow: 0 1px 2px rgba(11, 11, 11, 0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --surface: #1a1a19;
+    --surface-2: #232321;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #898781;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --ring: rgba(255, 255, 255, 0.10);
+    --accent: #3987e5;
+    --track: #184f95;
+    --other: #5b5a55;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--page); color: var(--ink); }
+body {
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
+
+header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.sub .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: 1px; }
+.sub.stale .dot { background: var(--serious); }
+
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 2px; box-shadow: inset 0 0 0 1px var(--ring); }
+.seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--ink-2); font-size: 12px; font-weight: 550; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.panel { background: var(--surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.kpi { padding: 14px 16px; }
+.kpi .label { color: var(--ink-2); font-size: 12px; }
+.kpi .value { font-size: 28px; font-weight: 620; letter-spacing: -0.02em; margin-top: 2px; }
+.kpi .value small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.kpi .detail { color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+.chart-panel { padding: 14px 16px 10px; margin-bottom: 20px; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.chart-head h2, .section-head h2 { font-size: 14px; font-weight: 620; margin: 0; }
+.chart-head .hint { color: var(--muted); font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; font-size: 12px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; }
+.axis text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 6px 24px rgba(0,0,0,.14); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 200px; z-index: 5; display: none; }
+.tip .t { color: var(--ink-2); margin-bottom: 4px; font-weight: 550; }
+.tip .row { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; color: var(--ink-2); }
+.tip .total { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; display: flex; justify-content: space-between; }
+
+.section-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; gap: 12px; flex-wrap: wrap; }
+.section-head .count { color: var(--muted); font-weight: 500; margin-left: 6px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+.card { padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card.idle { opacity: 0.62; }
+.card.idle:hover { opacity: 1; }
+.card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.prov { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ring); }
+.prov svg { width: 14px; height: 14px; }
+.who { min-width: 0; flex: 1; }
+.who .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who .meta { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--ring); white-space: nowrap; }
+.pill svg { width: 10px; height: 10px; }
+
+.quota { display: flex; flex-direction: column; gap: 6px; }
+.qrow { display: grid; grid-template-columns: 92px 1fr 40px; gap: 8px; align-items: center; }
+.qrow .qn { color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qrow .qp { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { position: relative; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
+.bar.warn i { background: var(--warning); }
+.bar.crit i { background: var(--critical); }
+.bar.warn { background: color-mix(in srgb, var(--warning) 22%, var(--surface)); }
+.bar.crit { background: color-mix(in srgb, var(--critical) 18%, var(--surface)); }
+.qrow.stale .bar, .qrow.stale .qp { opacity: 0.45; }
+.qreset { grid-column: 2 / 4; color: var(--muted); font-size: 11px; margin-top: -4px; font-variant-numeric: tabular-nums; }
+.qfoot { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; }
+.qempty { color: var(--muted); font-size: 12px; background: var(--surface-2); border-radius: 8px; padding: 7px 10px; }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--grid); padding-top: 9px; }
+.stat .k { color: var(--muted); font-size: 11px; }
+.stat .v { font-weight: 620; font-size: 15px; letter-spacing: -0.01em; }
+.stat .v.bad { color: var(--critical); }
+.split { color: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; display: flex; gap: 10px; flex-wrap: wrap; margin-top: -4px; }
+.split b { color: var(--ink); font-weight: 600; }
+.spark { display: block; width: 100%; height: 36px; }
+.models { display: flex; flex-direction: column; gap: 3px; }
+.mrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 12px; position: relative; padding: 1px 6px; border-radius: 4px; overflow: hidden; }
+.mrow .fill { position: absolute; inset: 0 auto 0 0; background: var(--surface-2); z-index: 0; border-radius: 4px; }
+.mrow span { position: relative; z-index: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mrow span:last-child { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.lastused { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
+
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tbl th, .tbl td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tbl th { color: var(--muted); font-weight: 550; position: sticky; top: 0; background: var(--surface); }
+.tbl th:first-child, .tbl td:first-child { text-align: left; }
+.tbl td:first-child { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+.tbl tr.idle td { color: var(--muted); }
+.tbl-wrap { overflow: auto; }
+
+.empty { padding: 40px 20px; text-align: center; color: var(--ink-2); }
+.empty h3 { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+.banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; display: none; }
+.loading-hold { opacity: 0.6; transition: opacity .15s; }
+
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (forced-colors: active) { .bar i, .sw { forced-color-adjust: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Account insights</h1>
+      <div class="sub" id="sub"><span class="dot"></span>Loading…</div>
+    </div>
+    <div class="filters">
+      <div class="seg" id="providers" role="group" aria-label="Provider"></div>
+      <div class="seg" id="ranges" role="group" aria-label="Time range"></div>
+    </div>
+  </header>
+  <div class="banner" id="banner"></div>
+  <main id="main">
+    <section class="kpis" id="kpis"></section>
+    <section class="panel chart-panel">
+      <div class="chart-head">
+        <h2>Tokens over time, by account</h2>
+        <span class="hint" id="chart-hint"></span>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div id="chart"><div class="tip" id="tip"></div></div>
+    </section>
+    <section>
+      <div class="section-head">
+        <h2>Accounts<span class="count" id="acct-count"></span></h2>
+        <div class="seg" id="views" role="group" aria-label="View"></div>
+      </div>
+      <div id="accounts"></div>
+    </section>
+  </main>
+</div>
+<script>
+"use strict";
+const RANGES = ["24h", "7d", "30d", "90d"];
+const SLOTS = 8;
+const REFRESH_MS = 30000;
+const state = {
+  range: location.hash.slice(1) || localStorage.getItem("insights.range") || "24h",
+  provider: localStorage.getItem("insights.provider") || "all",
+  view: localStorage.getItem("insights.view") || "cards",
+  data: null,
+  fetchedAt: 0,
+  error: null,
+};
+if (!RANGES.includes(state.range)) state.range = "24h";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function compact(n) {
+  n = Number(n) || 0;
+  const abs = Math.abs(n);
+  const fmt = (v, s) => (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1).replace(/\.0$/, "") : v.toFixed(2).replace(/\.?0+$/, "")) + s;
+  if (abs >= 1e9) return fmt(n / 1e9, "B");
+  if (abs >= 1e6) return fmt(n / 1e6, "M");
+  if (abs >= 1e4) return fmt(n / 1e3, "K");
+  return n.toLocaleString();
+}
+function pct(n, digits = 1) { return (Number.isFinite(n) ? n : 0).toFixed(digits).replace(/\.0$/, "") + "%"; }
+function dur(ms) {
+  const s = Math.max(0, Math.round(Math.abs(ms) / 1000));
+  if (s < 60) return s + "s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + "m";
+  const h = Math.floor(m / 60);
+  if (h < 48) return h + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  const d = Math.floor(h / 24);
+  return d + "d" + (h % 24 ? " " + (h % 24) + "h" : "");
+}
+function ago(t) { if (!t) return "never"; const ms = Date.now() - new Date(t).getTime(); return ms < 5000 ? "just now" : dur(ms) + " ago"; }
+function latency(ms) { return !ms ? "–" : ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + "s"; }
+
+const PROVIDER_ICON = {
+  claude: '<svg viewBox="0 0 16 16" aria-hidden="true"><g stroke="#d97757" stroke-width="2" stroke-linecap="round"><path d="M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"/></g></svg>',
+  codex: '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M5.5 6.5 7.5 8l-2 1.5M8.8 10h2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
+};
+function providerIcon(p) { return PROVIDER_ICON[p] || '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'; }
+function providerName(p) { return { claude: "Claude", codex: "Codex", gemini: "Gemini", "gemini-cli": "Gemini CLI", antigravity: "Antigravity" }[p] || (p ? p[0].toUpperCase() + p.slice(1) : "Unknown"); }
+
+const STATUS = {
+  active:   { label: "Active",   color: "--good",     icon: '<circle cx="5" cy="5" r="4" fill="currentColor"/>' },
+  limited:  { label: "Limited",  color: "--critical", icon: '<path d="M1 5h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
+  cooldown: { label: "Cooldown", color: "--serious",  icon: '<circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 2.8V5l1.4 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/>' },
+  error:    { label: "Error",    color: "--critical", icon: '<path d="M2 2l6 6M8 2 2 8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+  disabled: { label: "Disabled", color: "--muted",    icon: '<circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
+  removed:  { label: "Removed",  color: "--muted",    icon: '<path d="M2 5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' },
+};
+function statusPill(a) {
+  const s = STATUS[a.status] || STATUS.active;
+  let text = s.label;
+  if (a.statusUntil) text += " · " + dur(new Date(a.statusUntil) - Date.now());
+  const title = a.statusDetail ? ` title="${esc(a.statusDetail)}"` : "";
+  return `<span class="pill"${title}><svg viewBox="0 0 10 10" style="color:var(${s.color})" aria-hidden="true">${s.icon}</svg>${esc(text)}</span>`;
+}
+
+// Color follows the account: slots go to the top accounts of the unfiltered
+// range, so switching the provider filter never repaints a survivor.
+function assignColors(accounts) {
+  const map = new Map();
+  accounts.filter((a) => a.tokens.total > 0).slice(0, SLOTS).forEach((a, i) => map.set(a.id, `var(--s${i + 1})`));
+  return map;
+}
+
+function visibleAccounts() {
+  const all = state.data ? state.data.accounts : [];
+  return state.provider === "all" ? all : all.filter((a) => a.provider === state.provider);
+}
+
+function renderControls() {
+  const providers = ["all", ...new Set((state.data?.accounts || []).map((a) => a.provider).filter(Boolean))];
+  if (!providers.includes(state.provider)) state.provider = "all";
+  seg($("providers"), providers.map((p) => [p, p === "all" ? "All providers" : providerName(p)]), state.provider, (v) => { state.provider = v; localStorage.setItem("insights.provider", v); render(); });
+  seg($("ranges"), RANGES.map((r) => [r, r]), state.range, (v) => { state.range = v; localStorage.setItem("insights.range", v); history.replaceState(null, "", "#" + v); load(); });
+  seg($("views"), [["cards", "Cards"], ["table", "Table"]], state.view, (v) => { state.view = v; localStorage.setItem("insights.view", v); renderAccounts(); });
+}
+function seg(el, options, current, onPick) {
+  el.innerHTML = options.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${v === current}">${esc(l)}</button>`).join("");
+  el.onclick = (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== current) { onPick(b.dataset.v); renderControls(); } };
+}
+
+function renderKPIs(accounts) {
+  const t = accounts.reduce((acc, a) => {
+    acc.requests += a.requests; acc.failures += a.failures;
+    for (const k of ["input", "output", "reasoning", "cacheRead", "cacheWrite", "total"]) acc.tokens[k] += a.tokens[k];
+    if (a.requests > 0) acc.active++;
+    return acc;
+  }, { requests: 0, failures: 0, active: 0, tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
+  const failRate = t.requests ? (t.failures / t.requests) * 100 : 0;
+  const usable = accounts.filter((a) => a.status === "active").length;
+  $("kpis").innerHTML = [
+    kpi("Requests", compact(t.requests), `${perBucket(t.requests)} per ${state.data.bucket}`),
+    kpi("Tokens", compact(t.tokens.total), `in ${compact(t.tokens.input)} · out ${compact(t.tokens.output + t.tokens.reasoning)} · cache ${compact(t.tokens.cacheRead + t.tokens.cacheWrite)}`),
+    kpi("Failure rate", pct(failRate), `${compact(t.failures)} failed of ${compact(t.requests)}`),
+    kpi("Active accounts", `${t.active}<small> / ${accounts.length}</small>`, `${usable} usable now · ${accounts.length - t.active} idle in ${state.range}`),
+  ].join("");
+}
+function perBucket(total) {
+  const v = total / Math.max(1, state.data.buckets.length);
+  if (v === 0) return "0";
+  return v >= 10000 ? compact(v) : v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
+}
+function kpi(label, value, detail) {
+  return `<div class="panel kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="detail">${esc(detail)}</div></div>`;
+}
+
+function bucketLabel(t, long) {
+  const d = new Date(t);
+  if (state.data.bucket === "day") return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(long ? { weekday: "short" } : {}) });
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (!long && state.range === "24h") return d.getHours() === 0 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : time;
+  return d.toLocaleDateString(undefined, { weekday: long ? undefined : "short", month: "short", day: "numeric" }) + (long ? " " + time : "");
+}
+
+// Ticks land on round local times: every few hours for 24h, midnights for 7d,
+// and every few days for the daily ranges.
+function tickIndexes(buckets, pw) {
+  const n = buckets.length;
+  const hours = buckets.map((t) => new Date(t).getHours());
+  if (state.data.bucket === "hour" && state.range === "24h") {
+    const step = pw / n * 3 >= 64 ? 3 : 6;
+    return buckets.map((_, i) => i).filter((i) => hours[i] % step === 0);
+  }
+  if (state.data.bucket === "hour") return buckets.map((_, i) => i).filter((i) => hours[i] === 0);
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 64))));
+  return buckets.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0);
+}
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+function renderChart(accounts, colors) {
+  const el = $("chart");
+  const tip = $("tip");
+  const buckets = state.data.buckets;
+  const n = buckets.length;
+  const used = accounts.filter((a) => a.tokens.total > 0);
+  const named = used.filter((a) => colors.has(a.id));
+  const rest = used.filter((a) => !colors.has(a.id));
+  const seen = new Map();
+  for (const a of used) seen.set(a.label, (seen.get(a.label) || 0) + 1);
+  // One person often has a Claude and a Codex account under the same email.
+  const nameOf = (a) => (seen.get(a.label) > 1 ? `${a.label} · ${providerName(a.provider)}` : a.label);
+  const series = named.map((a) => ({ id: a.id, label: nameOf(a), color: colors.get(a.id), values: a.series }));
+  if (rest.length) {
+    series.push({ id: "__other", label: `Other (${rest.length})`, color: "var(--other)", values: buckets.map((_, i) => rest.reduce((s, a) => s + a.series[i], 0)) });
+  }
+  $("legend").innerHTML = series.length > 1 ? series.map((s) => `<span><i class="sw" style="background:${s.color}"></i>${esc(s.label)}</span>`).join("") : "";
+  $("chart-hint").textContent = `${state.data.bucket === "day" ? "Daily" : "Hourly"} totals · hover a column for the breakdown`;
+
+  const W = Math.max(320, el.clientWidth);
+  const H = 220;
+  const m = { l: 44, r: 8, t: 8, b: 24 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const totals = buckets.map((_, i) => series.reduce((s, x) => s + x.values[i], 0));
+  const max = niceMax(Math.max(0, ...totals));
+  const slot = pw / n;
+  const bw = Math.max(1, Math.min(24, slot - 2));
+  const y = (v) => m.t + ph - (v / max) * ph;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Stacked tokens over time by account">`;
+  svg += `<g class="axis">`;
+  const tickCount = used.length ? 4 : 0;
+  for (let k = 0; k <= tickCount; k++) {
+    const v = tickCount ? (max / 4) * k : 0, yy = Math.round(y(v)) + 0.5;
+    svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${k === 0 ? "var(--axis)" : "var(--grid)"}" stroke-width="1"/>`;
+    svg += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${compact(v)}</text>`;
+  }
+  for (const i of tickIndexes(buckets, pw)) {
+    const label = bucketLabel(buckets[i]);
+    const tx = m.l + slot * i + slot / 2;
+    if (tx + label.length * 3.2 > W) continue;
+    svg += `<text x="${tx}" y="${H - 6}" text-anchor="middle">${esc(label)}</text>`;
+  }
+  svg += `</g><rect id="hover-band" x="0" y="${m.t}" width="${slot}" height="${ph}" fill="var(--ink)" opacity="0" />`;
+  for (let i = 0; i < n; i++) {
+    let base = 0;
+    const x = m.l + slot * i + (slot - bw) / 2;
+    const segs = series.filter((s) => s.values[i] > 0);
+    segs.forEach((s, j) => {
+      const v = s.values[i];
+      const y0 = y(base), y1 = y(base + v);
+      base += v;
+      const gap = j < segs.length - 1 && y0 - y1 > 3 ? 2 : 0;
+      const h = Math.max(1, y0 - y1 - gap);
+      const top = y0 - h;
+      if (j === segs.length - 1 && h > 4 && bw >= 6) {
+        const r = Math.min(4, bw / 2, h);
+        svg += `<path d="M${x},${y0}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${y0}Z" fill="${s.color}"/>`;
+      } else {
+        svg += `<rect x="${x}" y="${top}" width="${bw}" height="${h}" fill="${s.color}"/>`;
+      }
+    });
+  }
+  if (!used.length) {
+    svg += `<text x="${m.l + pw / 2}" y="${m.t + ph / 2}" text-anchor="middle" fill="var(--muted)" font-size="12">No usage recorded in this range yet</text>`;
+  }
+  svg += `<rect id="hit" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+  el.innerHTML = svg;
+  el.appendChild(tip);
+
+  const band = el.querySelector("#hover-band");
+  const hit = el.querySelector("#hit");
+  hit.addEventListener("mousemove", (e) => {
+    const rect = el.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) * (W / rect.width);
+    const i = Math.min(n - 1, Math.max(0, Math.floor((sx - m.l) / slot)));
+    band.setAttribute("x", m.l + slot * i);
+    band.setAttribute("opacity", "0.05");
+    const rows = series.map((s) => ({ s, v: s.values[i] })).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
+    tip.innerHTML = `<div class="t">${esc(bucketLabel(buckets[i], true))}</div>` +
+      (rows.length ? rows.map((r) => `<div class="row"><i class="sw" style="background:${r.s.color}"></i><span>${esc(r.s.label)}</span><b>${compact(r.v)}</b></div>`).join("") : `<div class="row"><span></span><span>No usage</span><b></b></div>`) +
+      `<div class="total"><span>Total</span><b>${compact(totals[i])}</b></div>`;
+    tip.style.display = "block";
+    const px = (m.l + slot * (i + 0.5)) * (rect.width / W);
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(rect.width - tw, Math.max(0, px + 14 + tw > rect.width ? px - tw - 14 : px + 14)) + "px";
+    tip.style.top = "8px";
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; band.setAttribute("opacity", "0"); });
+}
+
+function quotaBlock(a) {
+  const q = a.quota || { windows: [] };
+  if (!q.windows.length) {
+    const why = a.provider === "claude" || a.provider === "codex" ? "No quota observed yet. It appears after this account serves a request." : "This provider does not report plan quota.";
+    return `<div class="qempty">${why}</div>`;
+  }
+  const now = Date.now();
+  const rows = q.windows.map((w) => {
+    const used = Math.max(0, Math.min(100, w.usedPercent));
+    const reset = w.resetsAt ? new Date(w.resetsAt).getTime() : 0;
+    const stale = reset && reset < now;
+    const cls = used >= 100 ? "crit" : used >= 80 ? "warn" : "";
+    const resetText = !reset ? "" : stale ? `window reset ${dur(now - reset)} ago, value is from before the reset` : `resets in ${dur(reset - now)} · ${new Date(reset).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
+    return `<div class="qrow${stale ? " stale" : ""}"><span class="qn" title="${esc(w.name)}">${esc(w.name)}</span><div class="bar ${cls}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="${esc(w.name)} quota used"><i style="width:${used}%"></i></div><span class="qp">${pct(used, 0)}</span>${resetText ? `<span class="qreset">${resetText}</span>` : ""}</div>`;
+  }).join("");
+  const plan = q.plan ? `${esc(q.plan)} plan` : "";
+  return `<div class="quota">${rows}<div class="qfoot"><span>${plan}</span><span>observed ${ago(q.observedAt)}</span></div></div>`;
+}
+
+function sparkline(values, color) {
+  const n = values.length, max = Math.max(1, ...values);
+  const W = 300, H = 36;
+  const pts = values.map((v, i) => [n === 1 ? W : (i / (n - 1)) * W, H - 2 - (v / max) * (H - 6)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${line}L${W},${H}L0,${H}Z" fill="${color}" opacity="0.1"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function card(a, colors) {
+  const idle = a.requests === 0;
+  const color = colors.get(a.id) || "var(--muted)";
+  const failRate = a.requests ? (a.failures / a.requests) * 100 : 0;
+  const t = a.tokens;
+  const maxModel = Math.max(1, ...a.topModels.map((m) => m.tokens));
+  const models = a.topModels.length ? `<div class="models">${a.topModels.map((m) => `<div class="mrow"><i class="fill" style="width:${(m.tokens / maxModel) * 100}%"></i><span>${esc(m.model)}</span><span>${compact(m.tokens)} · ${compact(m.requests)} req</span></div>`).join("")}</div>` : "";
+  const swatch = colors.has(a.id) ? `<i class="sw" style="background:${color}" title="Chart color"></i>` : "";
+  return `<article class="panel card${idle ? " idle" : ""}">
+    <div class="card-head">
+      <div class="prov" title="${esc(providerName(a.provider))}">${providerIcon(a.provider)}</div>
+      <div class="who"><div class="name" title="${esc(a.label)}">${esc(a.label)}</div><div class="meta">${esc(providerName(a.provider))} · ${esc(a.id)}</div></div>
+      ${swatch}${statusPill(a)}
+    </div>
+    ${quotaBlock(a)}
+    <div class="stats">
+      <div class="stat"><div class="k">Requests</div><div class="v">${compact(a.requests)}</div></div>
+      <div class="stat"><div class="k">Tokens</div><div class="v">${compact(t.total)}</div></div>
+      <div class="stat"><div class="k">Failures</div><div class="v${failRate >= 10 ? " bad" : ""}">${a.failures ? compact(a.failures) + ` <small style="font-weight:500;color:var(--muted);font-size:11px">${pct(failRate, 0)}</small>` : "0"}</div></div>
+      <div class="stat"><div class="k">Avg latency</div><div class="v">${latency(a.avgLatencyMs)}</div></div>
+    </div>
+    ${idle ? "" : `<div class="split"><span>in <b>${compact(t.input)}</b></span><span>out <b>${compact(t.output + t.reasoning)}</b></span><span>cache read <b>${compact(t.cacheRead)}</b></span><span>cache write <b>${compact(t.cacheWrite)}</b></span></div>`}
+    ${idle ? "" : sparkline(a.series, color)}
+    ${models}
+    <div class="lastused"><span>${idle ? `Idle in the last ${state.range}` : ""}</span><span>last used ${ago(a.lastUsedAt)}</span></div>
+  </article>`;
+}
+
+function table(accounts) {
+  const rows = accounts.map((a) => {
+    const q = (a.quota?.windows || []).map((w) => `${esc(w.name)} ${pct(w.usedPercent, 0)}`).join(" · ") || "–";
+    return `<tr class="${a.requests ? "" : "idle"}"><td title="${esc(a.id)}">${esc(a.label)}</td><td style="text-align:left">${esc(providerName(a.provider))}</td><td style="text-align:left">${esc((STATUS[a.status] || STATUS.active).label)}</td><td style="text-align:left">${q}</td><td>${a.requests.toLocaleString()}</td><td>${a.failures.toLocaleString()}</td><td>${a.tokens.input.toLocaleString()}</td><td>${(a.tokens.output + a.tokens.reasoning).toLocaleString()}</td><td>${a.tokens.cacheRead.toLocaleString()}</td><td>${a.tokens.cacheWrite.toLocaleString()}</td><td>${a.tokens.total.toLocaleString()}</td><td>${latency(a.avgLatencyMs)}</td><td>${ago(a.lastUsedAt)}</td></tr>`;
+  }).join("");
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Account</th><th style="text-align:left">Provider</th><th style="text-align:left">Status</th><th style="text-align:left">Quota</th><th>Requests</th><th>Failures</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total tokens</th><th>Avg latency</th><th>Last used</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function renderAccounts() {
+  if (!state.data) return;
+  const accounts = visibleAccounts();
+  const colors = assignColors(state.data.accounts);
+  $("acct-count").textContent = accounts.length;
+  if (!accounts.length) {
+    $("accounts").innerHTML = `<div class="panel empty"><h3>No accounts loaded</h3>Add OAuth accounts to the auth directory and they will show up here.</div>`;
+    return;
+  }
+  $("accounts").innerHTML = state.view === "table" ? table(accounts) : `<div class="grid">${accounts.map((a) => card(a, colors)).join("")}</div>`;
+}
+
+function render() {
+  if (!state.data) return;
+  const accounts = visibleAccounts();
+  renderControls();
+  renderKPIs(accounts);
+  renderChart(accounts, assignColors(state.data.accounts));
+  renderAccounts();
+  const notes = [];
+  if (state.data.loading) notes.push("Still loading usage history from disk; totals will grow for a few seconds.");
+  if (state.data.droppedEvents) notes.push(`${state.data.droppedEvents.toLocaleString()} usage events were counted but not written to disk because the write buffer was full.`);
+  $("banner").style.display = notes.length ? "block" : "none";
+  $("banner").textContent = notes.join(" ");
+}
+
+function renderSub() {
+  const sub = $("sub");
+  if (state.error) { sub.className = "sub stale"; sub.innerHTML = `<span class="dot"></span>Update failed: ${esc(state.error)} · retrying every 30s`; return; }
+  if (!state.fetchedAt) return;
+  sub.className = "sub";
+  sub.innerHTML = `<span class="dot"></span>Updated ${ago(state.fetchedAt)} · refreshes every 30s · local only`;
+}
+
+let inflight = null;
+async function load() {
+  if (inflight) inflight.abort();
+  inflight = new AbortController();
+  $("main").classList.add("loading-hold");
+  try {
+    const res = await fetch(`/insights/api/summary?range=${encodeURIComponent(state.range)}`, { signal: inflight.signal, cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    state.data = await res.json();
+    state.fetchedAt = Date.now();
+    state.error = null;
+    render();
+  } catch (err) {
+    if (err.name === "AbortError") return;
+    state.error = err.message;
+  } finally {
+    $("main").classList.remove("loading-hold");
+    renderSub();
+  }
+}
+
+renderControls();
+load();
+setInterval(load, REFRESH_MS);
+setInterval(renderSub, 1000);
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); });
+</script>
+</body>
+</html>
