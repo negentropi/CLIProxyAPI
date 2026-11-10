@@ -409,10 +409,10 @@ function renderQuota() {
   const main = $("main");
   const providers = quotaProviders();
   if (!providers.length) { main.innerHTML = `<div class="panel empty"><h3>No plan quota for ${esc(providerName(state.provider))}</h3>Only Claude and Codex report plan quota.</div>`; return; }
+  const views = providers.map((p) => state.quota[p]).filter((v) => v && v.providers.some((c) => c.name === v.provider && c.accounts > 0));
+  if (!views.length && providers.every((p) => state.quota[p])) { main.innerHTML = `<div class="panel empty"><h3>No ${esc(providers.map(providerName).join(" or "))} accounts</h3>Log in an account to see its plan quota here.</div>`; return; }
   main.innerHTML = "";
-  for (const p of providers) {
-    const v = state.quota[p];
-    if (!v) continue;
+  for (const v of views) {
     const section = document.createElement("section");
     section.append(poolCard(v), accountsTable(v));
     main.append(section);

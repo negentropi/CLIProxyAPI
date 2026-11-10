@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -14,36 +15,49 @@ var (
 	errRefreshDisabled = errors.New("account is disabled")
 )
 
+// refreshTimeout bounds one account's verify request, so a stalled upstream
+// cannot pin a sweep (and its busy flag) forever.
+const refreshTimeout = 90 * time.Second
+
 // refresher runs operator-triggered quota refreshes. verify sends one minimal
 // account-pinned request; its response headers become a quota reading.
 type refresher struct {
 	verify func(ctx context.Context, authID string) error
 
+	// ctx is cancelled by close; sweeps run under it and close waits for them.
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
 	mu       sync.Mutex
 	inflight map[string]bool
 	errors   map[string]string
-	all      bool
+	sweeping map[string]bool // by provider
 }
 
 type refreshState struct {
 	inflight map[string]bool
 	errors   map[string]string
-	all      bool
+	sweeping map[string]bool
 }
 
 func newRefresher(verify func(context.Context, string) error) *refresher {
-	return &refresher{verify: verify, inflight: map[string]bool{}, errors: map[string]string{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &refresher{verify: verify, ctx: ctx, cancel: cancel, inflight: map[string]bool{}, errors: map[string]string{}, sweeping: map[string]bool{}}
 }
 
 func (r *refresher) state() refreshState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	st := refreshState{inflight: make(map[string]bool, len(r.inflight)), errors: make(map[string]string, len(r.errors)), all: r.all}
+	st := refreshState{inflight: make(map[string]bool, len(r.inflight)), errors: make(map[string]string, len(r.errors)), sweeping: make(map[string]bool, len(r.sweeping))}
 	for k, v := range r.inflight {
 		st.inflight[k] = v
 	}
 	for k, v := range r.errors {
 		st.errors[k] = v
+	}
+	for k, v := range r.sweeping {
+		st.sweeping[k] = v
 	}
 	return st
 }
@@ -58,7 +72,9 @@ func (r *refresher) refresh(ctx context.Context, authID string) error {
 	r.inflight[authID] = true
 	r.mu.Unlock()
 
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	err := r.verify(ctx, authID)
+	cancel()
 
 	r.mu.Lock()
 	delete(r.inflight, authID)
@@ -71,27 +87,46 @@ func (r *refresher) refresh(ctx context.Context, authID string) error {
 	return err
 }
 
-// refreshAll verifies the accounts one after another in the background. Only
-// one sweep runs at a time, which is also the rate limit.
-func (r *refresher) refreshAll(authIDs []string) error {
+// refreshAll verifies one provider's accounts one after another in the
+// background. One sweep per provider at a time, which is also the rate limit.
+func (r *refresher) refreshAll(provider string, authIDs []string) error {
 	r.mu.Lock()
-	if r.all {
+	if r.ctx.Err() != nil {
+		r.mu.Unlock()
+		return r.ctx.Err()
+	}
+	if r.sweeping[provider] {
 		r.mu.Unlock()
 		return errRefreshAllBusy
 	}
-	r.all = true
+	r.sweeping[provider] = true
+	r.wg.Add(1)
 	r.mu.Unlock()
 	go func() {
+		defer r.wg.Done()
 		defer func() {
 			r.mu.Lock()
-			r.all = false
+			delete(r.sweeping, provider)
 			r.mu.Unlock()
 		}()
 		for _, id := range authIDs {
-			if err := r.refresh(context.Background(), id); err != nil {
+			if r.ctx.Err() != nil {
+				return
+			}
+			if err := r.refresh(r.ctx, id); err != nil {
 				log.Infof("insights: quota refresh for %s failed: %v", id, err)
 			}
 		}
 	}()
 	return nil
+}
+
+// close cancels running sweeps and waits for them, so no upstream request
+// outlives the server.
+func (r *refresher) close() {
+	// Cancel under mu so refreshAll cannot wg.Add after Wait has started.
+	r.mu.Lock()
+	r.cancel()
+	r.mu.Unlock()
+	r.wg.Wait()
 }

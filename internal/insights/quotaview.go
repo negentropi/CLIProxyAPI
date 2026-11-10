@@ -1,6 +1,7 @@
 package insights
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,14 +124,17 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 		p := strings.ToLower(strings.TrimSpace(a.Provider))
 		byProvider[p] = append(byProvider[p], a)
 	}
-	view := QuotaView{GeneratedAt: now.UTC(), Burn: q.Burn, Usage: q.Usage, Accounts: []QuotaAccount{}, RefreshingAll: refresh.all}
+	view := QuotaView{GeneratedAt: now.UTC(), Burn: q.Burn, Usage: q.Usage, Accounts: []QuotaAccount{}}
 	for _, p := range quotaProviders {
 		view.Providers = append(view.Providers, ProviderCount{Name: p, Accounts: len(byProvider[p])})
 	}
+	// An unknown provider falls back to Claude; a known one with no accounts
+	// stays itself, so the page never files Claude's pool under Codex.
 	view.Provider = q.Provider
-	if len(byProvider[view.Provider]) == 0 || !coreauth.ProviderSupportsQuotaObservation(view.Provider) {
+	if !slices.Contains(quotaProviders, view.Provider) {
 		view.Provider = "claude"
 	}
+	view.RefreshingAll = refresh.sweeping[view.Provider]
 	members := byProvider[view.Provider]
 	sort.Slice(members, func(i, j int) bool { return accountLabel(members[i]) < accountLabel(members[j]) })
 

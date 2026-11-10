@@ -77,6 +77,12 @@ last 90 days of both. Delete the files to reset the history.
 website sends through your browser. It returns HTTP 403 to everything else, even when the
 server listens on `0.0.0.0`.
 
+A reverse proxy or tunnel on the same machine defeats this check when it connects over
+loopback and rewrites `Host` to `localhost` (for example nginx `proxy_set_header Host
+localhost`, `cloudflared` `httpHostHeader`, or `ngrok --host-header=rewrite`). Anyone who
+can reach that proxy can then read account emails, usage, and quota. Do not expose the
+proxy port that way, or block `/insights` at the reverse proxy.
+
 `POST /insights/api/refresh` also requires `Content-Type: application/json` and an `Origin`
 header that matches the host, so another website cannot make the proxy send requests.
 For scripts:
@@ -86,3 +92,6 @@ curl -X POST http://127.0.0.1:8317/insights/api/refresh \
   -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:8317' \
   -d '{"authID":"<auth file name>"}'          # or {"all":true,"provider":"claude"}
 ```
+
+`{"all":true}` needs `provider` set to `claude` or `codex`. Each provider runs one sweep
+at a time, and each account's check times out after 90 seconds.

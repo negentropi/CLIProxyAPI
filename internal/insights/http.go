@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,10 +22,26 @@ import (
 //go:embed page.html
 var page []byte
 
+// Service is the mounted insights feature.
+type Service struct {
+	store     *Store
+	refresher *refresher
+}
+
+// Close stops refresh sweeps first, so their readings still reach the store,
+// then flushes history.
+func (s *Service) Close() {
+	if s == nil {
+		return
+	}
+	s.refresher.close()
+	s.store.Close()
+}
+
 // Register creates the store for configFilePath, subscribes it to usage
 // records, and mounts the page, its read APIs, and the quota refresh action.
-// The caller closes the returned store on shutdown.
-func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *Store {
+// The caller closes the returned service on shutdown.
+func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *Service {
 	store := NewStore(DirFor(configFilePath))
 	coreusage.RegisterNamedPlugin("insights", store)
 	list := func() []*coreauth.Auth {
@@ -49,8 +66,9 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *
 		}
 		return nil
 	}
-	mount(r, store, list, newRefresher(verify), time.Now)
-	return store
+	refresher := newRefresher(verify)
+	mount(r, store, list, refresher, time.Now)
+	return &Service{store: store, refresher: refresher}
 }
 
 func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher *refresher, now func() time.Time) {
@@ -81,17 +99,18 @@ func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher 
 		}
 		auths := list()
 		if body.All {
+			provider := strings.ToLower(strings.TrimSpace(body.Provider))
+			if !slices.Contains(quotaProviders, provider) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "provider must be one of " + strings.Join(quotaProviders, ", ")})
+				return
+			}
 			var ids []string
 			for _, a := range auths {
-				provider := strings.ToLower(strings.TrimSpace(a.Provider))
-				if body.Provider != "" && provider != body.Provider {
-					continue
-				}
-				if coreauth.ProviderSupportsQuotaObservation(provider) && !isDisabled(a) {
+				if strings.ToLower(strings.TrimSpace(a.Provider)) == provider && !isDisabled(a) {
 					ids = append(ids, a.ID)
 				}
 			}
-			if err := refresher.refreshAll(ids); err != nil {
+			if err := refresher.refreshAll(provider, ids); err != nil {
 				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 				return
 			}
@@ -102,6 +121,7 @@ func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher 
 		for _, a := range auths {
 			if a.ID == body.AuthID {
 				target = a
+				break
 			}
 		}
 		switch {

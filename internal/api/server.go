@@ -91,7 +91,7 @@ type Server struct {
 	pluginHost *pluginhost.Host
 
 	// insights records per-account usage for the local /insights page.
-	insights *insights.Store
+	insights *insights.Service
 
 	// managementRoutesRegistered tracks whether the management routes have been attached to the engine.
 	managementRoutesRegistered atomic.Bool

@@ -220,3 +220,81 @@ func TestQuotaEndpointSeedsFromAuthSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// A stalled upstream must not pin a sweep forever: closing the service cancels
+// it, and a sweep is scoped to its provider.
+func TestRefreshSweepIsPerProviderAndStopsOnClose(t *testing.T) {
+	started := make(chan string, 4)
+	r := newRefresher(func(ctx context.Context, id string) error {
+		started <- id
+		<-ctx.Done() // upstream never answers
+		return ctx.Err()
+	})
+	if err := r.refreshAll("claude", []string{"claude-a.json", "claude-b.json"}); err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if err := r.refreshAll("claude", nil); !errors.Is(err, errRefreshAllBusy) {
+		t.Errorf("second claude sweep: %v, want busy", err)
+	}
+	if st := r.state(); !st.sweeping["claude"] || st.sweeping["codex"] {
+		t.Errorf("sweeping = %v, want claude only", st.sweeping)
+	}
+
+	closed := make(chan struct{})
+	go func() { r.close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("close did not stop the stalled sweep")
+	}
+	if len(started) != 0 {
+		t.Errorf("sweep kept contacting accounts after close")
+	}
+	if st := r.state(); st.sweeping["claude"] {
+		t.Errorf("sweep flag still set after close")
+	}
+	if err := r.refreshAll("codex", []string{"codex-a.json"}); err == nil {
+		t.Errorf("sweep started after close")
+	}
+}
+
+func TestRefreshAllNeedsAQuotaProvider(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := newStore("", fixedClock)
+	defer store.Close()
+	var verified []string
+	refresher := newRefresher(func(_ context.Context, id string) error { verified = append(verified, id); return nil })
+	defer refresher.close()
+	auths := []*coreauth.Auth{{ID: "devin-a.json", Provider: "devin"}}
+	engine := gin.New()
+	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, fixedClock)
+	for _, body := range []string{`{"all":true}`, `{"all":true,"provider":"devin"}`} {
+		req := httptest.NewRequest(http.MethodPost, "/insights/api/refresh", strings.NewReader(body))
+		req.RemoteAddr, req.Host = "127.0.0.1:1", "127.0.0.1:8317"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://127.0.0.1:8317")
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", body, rec.Code)
+		}
+	}
+	if len(verified) != 0 {
+		t.Errorf("verified %v; providers without plan quota must not be swept", verified)
+	}
+}
+
+// With no Codex accounts, a Codex request must still answer as Codex, or the
+// page files Claude's pool under the Codex tab.
+func TestQuotaViewKeepsAnEmptyKnownProvider(t *testing.T) {
+	store := newStore("", fixedClock)
+	defer store.Close()
+	auths := []*coreauth.Auth{{ID: "claude-a.json", Provider: "claude"}}
+	if v := store.QuotaView(QuotaQuery{Provider: "codex"}, auths, refreshState{}, testNow); v.Provider != "codex" || len(v.Accounts) != 0 {
+		t.Errorf("codex view = provider %q with %d accounts, want codex with none", v.Provider, len(v.Accounts))
+	}
+	if v := store.QuotaView(QuotaQuery{Provider: "devin"}, auths, refreshState{}, testNow); v.Provider != "claude" {
+		t.Errorf("unknown provider view = %q, want claude", v.Provider)
+	}
+}
