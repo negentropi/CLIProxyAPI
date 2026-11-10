@@ -258,3 +258,22 @@ func TestStoreRecordsQuotaChangesAndReloads(t *testing.T) {
 		t.Errorf("reset not kept: %+v", five[0])
 	}
 }
+
+// A crash can leave the last line without its newline. The next record must
+// start a fresh line, or it is glued onto the fragment and lost on reload.
+func TestStoreAppendAfterTornLineKeepsNewRecord(t *testing.T) {
+	dir := t.TempDir()
+	torn := `{"time":"2026-11-09T10:00:00Z","authID":"a","provi`
+	if err := os.WriteFile(filepath.Join(dir, "2026-11.jsonl"), []byte(torn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first := newStore(dir, fixedClock)
+	first.HandleUsage(context.Background(), claudeRecord("a", "claude-opus", testNow.Add(-time.Hour), false))
+	first.Close()
+
+	second := newStore(dir, fixedClock)
+	second.Close()
+	if a := findAccount(t, second.Summary("7d", nil, testNow), "a"); a.Requests != 1 {
+		t.Errorf("reloaded requests = %d, want 1 (the record after the torn line)", a.Requests)
+	}
+}

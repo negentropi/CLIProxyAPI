@@ -175,6 +175,13 @@ func (s *Store) persist(e entry) {
 	if s.dir == "" {
 		return
 	}
+	// The usage dispatcher outlives the store at shutdown; the writer is gone,
+	// so later entries stay in memory only instead of filling the buffer.
+	select {
+	case <-s.quit:
+		return
+	default:
+	}
 	select {
 	case s.events <- e:
 	default:
@@ -490,11 +497,12 @@ func (w *writer) write(at time.Time, v any) {
 			return
 		}
 		path := filepath.Join(w.dir, w.prefix+month+".jsonl")
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 		if err != nil {
 			log.Errorf("insights: open usage file %s: %v", path, err)
 			return
 		}
+		terminateTornLine(f, path)
 		w.file, w.month = f, month
 	}
 	line, err := json.Marshal(v)
@@ -505,6 +513,26 @@ func (w *writer) write(at time.Time, v any) {
 	w.buf = append(append(w.buf[:0], line...), '\n')
 	if _, err = w.file.Write(w.buf); err != nil {
 		log.Errorf("insights: append to %s%s: %v", w.prefix, w.month, err)
+	}
+}
+
+// terminateTornLine ends a last line a crash left without its newline, so the
+// next record starts on its own line instead of being glued onto the fragment
+// and discarded with it on the next load.
+func terminateTornLine(f *os.File, path string) {
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return
+	}
+	last := make([]byte, 1)
+	if _, err = f.ReadAt(last, info.Size()-1); err != nil {
+		log.Warnf("insights: read tail of %s: %v", path, err)
+		return
+	}
+	if last[0] != '\n' {
+		if _, err = f.Write([]byte{'\n'}); err != nil {
+			log.Warnf("insights: terminate torn line in %s: %v", path, err)
+		}
 	}
 }
 
