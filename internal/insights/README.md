@@ -1,30 +1,74 @@
 # Account insights
 
 Open `http://127.0.0.1:<port>/insights` in a browser on the machine that runs the proxy.
-The page shows how much each OAuth account is used and how close it is to its plan limit.
+The page has two tabs. **Quota** shows how much plan quota your Claude and Codex accounts
+have left and when it runs out. **Usage** shows how much each account is used.
 
-## What the page shows
+## Quota tab
+
+Each provider gets a pool. The pool adds up one limit window across its accounts:
+six Claude accounts with 70% of their weekly limit left show "420% of 600%".
+Pick the window (5h, weekly, or a model-specific weekly limit) on the pool card.
+
+- **Chart.** The solid line is the recorded pool. The dashed line is the projection.
+  "+N%" marks a reset, where an account returns to 100%. Switch to Drain rate to plot
+  how fast the pool drains in percent per hour instead.
+- **Pool empty.** The first time every account would sit at 0% at once.
+- **First account empty.** The first account to reach 0%, and when.
+- **Next reset.** The next reset and how much it adds to the pool.
+- **Burn.** How fast the pool drained over the burn window (1h, 3h, or 6h).
+
+The projection drains each account at its own burn rate, times the Future usage setting
+(half, same as now, or double). An account stops at 0% and refills at each reset. The
+stats look 14 days ahead.
+
+The table lists every account with the percent left in each window, when it resets,
+its burn rate, and its runway (time until it reaches 0% in the selected window).
+Clear an account's checkbox to leave it out of the pool. Disabled accounts are never
+in the pool. An account with no reading for the window is listed under the chart and
+is not counted, because its quota is unknown.
+
+### Readings and their limits
+
+Claude and Codex report quota in response headers. Each time a response carries
+quota, the proxy records a reading if the value or the reset time changed.
+A reading taken before its reset time has passed is treated as 100% after the reset,
+until the next reading arrives. Before an account's first reading the chart holds that
+first value, so the start of the history is approximate. With only one reading per
+account the page says so: it shows the current point and a flat projection, because
+no burn can be measured yet.
+
+### Refresh quota
+
+Refresh quota sends one minimal request through the selected account (the same
+verification the management API runs: an isolated session and a tiny prompt) and
+records the quota headers from its response. This uses a very small amount of that
+account's quota. Refresh all does this for each enabled account, one at a time.
+A failed refresh shows its reason on the account row.
+
+## Usage tab
 
 - Totals for the selected range (24h, 7d, 30d, 90d): requests, tokens, failure rate, and active accounts.
 - A stacked chart of tokens over time. The eight busiest accounts get their own color, and the rest are grouped as "Other".
-- One card per account: status, plan quota windows with reset times, requests, tokens split into input, output, and cache, failures, average latency, last use, and the top models.
-- Accounts with no usage in the range stay on the page, dimmed, so idle capacity is visible.
+- One card per account, or a table: requests, tokens split into input, output, and cache, failures, average latency, last use, and the top models.
 
-The page refreshes every 30 seconds. A Table view lists the same numbers in columns.
+## Privacy controls
 
-## Plan quota
-
-Claude and Codex report quota in response headers. The proxy keeps the latest values per account,
-so quota appears after an account serves its first request since the proxy started.
-"observed 12m ago" is the age of that snapshot. When a window's reset time has passed,
-the bar is faded because the value predates the reset.
+Emails are masked by default (`fe•••@s•••.dev`). Select Show emails to see them.
+The page remembers this choice, the theme (Auto, Light, Dark), and the other controls
+in the browser's local storage.
 
 ## Storage
 
-Each finished request appends one JSON line to `usage/YYYY-MM.jsonl` next to the config file.
-On startup the proxy reads the last 90 days of these files. A line holds the time, account ID,
-provider, model, token counts, latency, and whether the request failed. It holds no prompts,
-responses, or credentials. Delete the files to reset the history.
+Next to the config file, in `usage/`:
+
+- `YYYY-MM.jsonl`: one line per finished request. It holds the time, account ID, provider,
+  model, token counts, latency, and whether the request failed.
+- `quota-YYYY-MM.jsonl`: one line per quota change. It holds the time, account ID,
+  provider, window name and length, used percent, and reset time.
+
+Neither file holds prompts, responses, or credentials. On startup the proxy reads the
+last 90 days of both. Delete the files to reset the history.
 
 ## Access
 
@@ -32,3 +76,13 @@ responses, or credentials. Delete the files to reset the history.
 (loopback address and a `localhost` or loopback `Host`) and refuses requests that a different
 website sends through your browser. It returns HTTP 403 to everything else, even when the
 server listens on `0.0.0.0`.
+
+`POST /insights/api/refresh` also requires `Content-Type: application/json` and an `Origin`
+header that matches the host, so another website cannot make the proxy send requests.
+For scripts:
+
+```sh
+curl -X POST http://127.0.0.1:8317/insights/api/refresh \
+  -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:8317' \
+  -d '{"authID":"<auth file name>"}'          # or {"all":true,"provider":"claude"}
+```

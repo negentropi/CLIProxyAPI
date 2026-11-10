@@ -17,6 +17,7 @@
   --axis: #c3c2b7;
   --ring: rgba(11, 11, 11, 0.10);
   --accent: #2a78d6;
+  --accent-wash: rgba(42, 120, 214, 0.10);
   --track: #cde2fb;
   --good: #0ca30c;
   --warning: #fab219;
@@ -28,55 +29,137 @@
   --shadow: 0 1px 2px rgba(11, 11, 11, 0.04);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
-    --page: #0d0d0d;
-    --surface: #1a1a19;
-    --surface-2: #232321;
-    --ink: #f0efec;
-    --ink-2: #c3c2b7;
-    --muted: #898781;
-    --grid: #2c2c2a;
-    --axis: #383835;
-    --ring: rgba(255, 255, 255, 0.10);
-    --accent: #3987e5;
-    --track: #184f95;
-    --other: #5b5a55;
+    --page: #0d0d0d; --surface: #1a1a19; --surface-2: #232321;
+    --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+    --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --track: #184f95; --other: #5b5a55;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
     --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
     --shadow: none;
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --surface-2: #232321;
+  --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255, 255, 255, 0.10);
+  --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --track: #184f95; --other: #5b5a55;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
+  --shadow: none;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); color: var(--ink); }
-body {
-  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
+body { font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
-.wrap { max-width: 1440px; margin: 0 auto; padding: 20px 24px 48px; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 18px 24px 48px; }
 
-header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
-h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
-.sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.brand { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+h1 { font-size: 18px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 12px; }
 .sub .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: 1px; }
 .sub.stale .dot { background: var(--serious); }
+.tabs { display: flex; gap: 2px; }
+.tabs button { border: 0; background: transparent; padding: 6px 10px; border-radius: 7px; cursor: pointer; color: var(--ink-2); font-weight: 600; font-size: 13px; }
+.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.tools { display: flex; gap: 8px; align-items: center; }
 
-.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.filters { display: flex; gap: 8px 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.filters .grow { flex: 1; }
+.flabel { color: var(--muted); font-size: 11px; margin-right: -4px; }
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 2px; box-shadow: inset 0 0 0 1px var(--ring); }
-.seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--ink-2); font-size: 12px; font-weight: 550; }
+.seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; cursor: pointer; color: var(--ink-2); font-size: 12px; font-weight: 550; white-space: nowrap; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
-.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.seg button .n { color: var(--muted); font-weight: 500; margin-left: 4px; font-variant-numeric: tabular-nums; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn { border: 0; background: var(--surface); box-shadow: 0 0 0 1px var(--ring), var(--shadow); border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 550; cursor: pointer; color: var(--ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { color: var(--ink); }
+.btn[disabled] { opacity: 0.55; cursor: default; }
+.btn svg { width: 12px; height: 12px; }
+.btn.busy svg { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.nav { display: inline-flex; align-items: center; gap: 4px; }
+.nav .range { color: var(--ink-2); font-size: 12px; min-width: 128px; text-align: center; font-variant-numeric: tabular-nums; }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 12px; cursor: pointer; user-select: none; }
+.check input { accent-color: var(--accent); margin: 0; }
 
 .panel { background: var(--surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--ring), var(--shadow); }
+.loading-hold { opacity: 0.6; transition: opacity .15s; }
+.banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; }
 
+/* Quota */
+.pool { padding: 16px 18px 12px; margin-bottom: 12px; }
+.pool-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.pool-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 620; }
+.hero { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.hero .big { font-size: 48px; font-weight: 640; letter-spacing: -0.03em; line-height: 1; }
+.hero .of { font-size: 20px; color: var(--muted); font-weight: 520; letter-spacing: -0.01em; }
+.hero .note { color: var(--ink-2); font-size: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 14px 0 6px; border-top: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.tile { padding: 10px 14px 10px 0; min-width: 0; }
+.tile + .tile { padding-left: 14px; border-left: 1px solid var(--grid); }
+.tile .k { color: var(--ink-2); font-size: 12px; }
+.tile .v { font-size: 20px; font-weight: 620; letter-spacing: -0.015em; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .v.bad { color: var(--critical); }
+.tile .d { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart { position: relative; margin-top: 6px; }
+.chart svg { display: block; width: 100%; }
+.axis text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ann { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-key { display: flex; gap: 16px; flex-wrap: wrap; color: var(--ink-2); font-size: 12px; margin-top: 4px; }
+.chart-key span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 6px 24px rgba(0,0,0,.16); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 190px; z-index: 5; display: none; }
+.tip .t { color: var(--ink-2); margin-bottom: 4px; font-weight: 550; }
+.tip .row { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
+.tip .row b { font-weight: 640; font-variant-numeric: tabular-nums; }
+.tip .row span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.tip .total { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; display: flex; justify-content: space-between; }
+.key-line { width: 14px; height: 0; border-top: 2px solid var(--accent); display: inline-block; }
+.key-line.dash { border-top-style: dashed; }
+
+.acct { margin-bottom: 24px; overflow: auto; }
+table.q { width: 100%; border-collapse: collapse; font-size: 12px; }
+.q th { color: var(--muted); font-weight: 550; text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--grid); white-space: nowrap; background: var(--surface); }
+.q td { padding: 9px 12px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+.q tr:last-child td { border-bottom: 0; }
+.q tr.out td:not(.keep) { opacity: 0.5; }
+.q .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.who { display: flex; align-items: center; gap: 10px; min-width: 240px; }
+.who .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.who .meta { color: var(--muted); font-size: 11px; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+.who .err { color: var(--critical); font-size: 11px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wcell { min-width: 150px; }
+.wtop { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.wtop b { font-weight: 640; font-variant-numeric: tabular-nums; font-size: 13px; }
+.wtop span { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wsub { color: var(--muted); font-size: 11px; margin-top: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.meter { position: relative; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 4px; }
+.meter i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
+.meter.warn { background: color-mix(in srgb, var(--warning) 24%, var(--surface)); }
+.meter.warn i { background: var(--warning); }
+.meter.crit { background: color-mix(in srgb, var(--critical) 20%, var(--surface)); }
+.meter.crit i { background: var(--critical); }
+.wcell.passed .meter, .wcell.passed b { opacity: 0.5; }
+.na { color: var(--muted); }
+.runway.bad { color: var(--critical); font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 1px 7px 1px 5px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--ring); white-space: nowrap; }
+.pill svg { width: 10px; height: 10px; }
+.prov { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ring); }
+.prov svg { width: 14px; height: 14px; }
+.empty { padding: 36px 20px; text-align: center; color: var(--ink-2); }
+.empty h3 { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+
+/* Usage */
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .kpi { padding: 14px 16px; }
 .kpi .label { color: var(--ink-2); font-size: 12px; }
 .kpi .value { font-size: 28px; font-weight: 620; letter-spacing: -0.02em; margin-top: 2px; }
 .kpi .value small { font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
 .kpi .detail { color: var(--muted); font-size: 12px; margin-top: 2px; font-variant-numeric: tabular-nums; }
-
 .chart-panel { padding: 14px 16px 10px; margin-bottom: 20px; }
 .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .chart-head h2, .section-head h2 { font-size: 14px; font-weight: 620; margin: 0; }
@@ -84,47 +167,14 @@ h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 4px; font-size: 12px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
-#chart { position: relative; }
-#chart svg { display: block; width: 100%; }
-.axis text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tip { position: absolute; pointer-events: none; background: var(--surface); box-shadow: 0 0 0 1px var(--ring), 0 6px 24px rgba(0,0,0,.14); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 200px; z-index: 5; display: none; }
-.tip .t { color: var(--ink-2); margin-bottom: 4px; font-weight: 550; }
-.tip .row { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
-.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.tip .row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; color: var(--ink-2); }
-.tip .total { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; display: flex; justify-content: space-between; }
-
 .section-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; gap: 12px; flex-wrap: wrap; }
 .section-head .count { color: var(--muted); font-weight: 500; margin-left: 6px; }
-
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
-.card { padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .card.idle { opacity: 0.62; }
 .card.idle:hover { opacity: 1; }
 .card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.prov { flex: none; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ring); }
-.prov svg { width: 14px; height: 14px; }
-.who { min-width: 0; flex: 1; }
-.who .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.who .meta { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pill { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; padding: 2px 8px 2px 6px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--ring); white-space: nowrap; }
-.pill svg { width: 10px; height: 10px; }
-
-.quota { display: flex; flex-direction: column; gap: 6px; }
-.qrow { display: grid; grid-template-columns: 92px 1fr 40px; gap: 8px; align-items: center; }
-.qrow .qn { color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qrow .qp { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bar { position: relative; height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
-.bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
-.bar.warn i { background: var(--warning); }
-.bar.crit i { background: var(--critical); }
-.bar.warn { background: color-mix(in srgb, var(--warning) 22%, var(--surface)); }
-.bar.crit { background: color-mix(in srgb, var(--critical) 18%, var(--surface)); }
-.qrow.stale .bar, .qrow.stale .qp { opacity: 0.45; }
-.qreset { grid-column: 2 / 4; color: var(--muted); font-size: 11px; margin-top: -4px; font-variant-numeric: tabular-nums; }
-.qfoot { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 8px; }
-.qempty { color: var(--muted); font-size: 12px; background: var(--surface-2); border-radius: 8px; padding: 7px 10px; }
-
+.card-head .who { min-width: 0; flex: 1; display: block; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; border-top: 1px solid var(--grid); padding-top: 9px; }
 .stat .k { color: var(--muted); font-size: 11px; }
 .stat .v { font-weight: 620; font-size: 15px; letter-spacing: -0.01em; }
@@ -138,7 +188,6 @@ h1 { font-size: 20px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 .mrow span { position: relative; z-index: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mrow span:last-child { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .lastused { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; }
-
 table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tbl th, .tbl td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tbl th { color: var(--muted); font-weight: 550; position: sticky; top: 0; background: var(--surface); }
@@ -147,66 +196,64 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tbl tr.idle td { color: var(--muted); }
 .tbl-wrap { overflow: auto; }
 
-.empty { padding: 40px 20px; text-align: center; color: var(--ink-2); }
-.empty h3 { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
-.banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12px; display: none; }
-.loading-hold { opacity: 0.6; transition: opacity .15s; }
-
-@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (forced-colors: active) { .bar i, .sw { forced-color-adjust: none; } }
+@media (max-width: 900px) { .kpis, .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile:nth-child(3) { border-left: 0; padding-left: 0; } }
+@media (forced-colors: active) { .meter i, .sw { forced-color-adjust: none; } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header class="top">
-    <div>
+    <div class="brand">
       <h1>Account insights</h1>
-      <div class="sub" id="sub"><span class="dot"></span>Loading…</div>
+      <nav class="tabs" id="tabs" role="tablist"></nav>
+      <span class="sub" id="sub"><span class="dot"></span>Loading…</span>
     </div>
-    <div class="filters">
-      <div class="seg" id="providers" role="group" aria-label="Provider"></div>
-      <div class="seg" id="ranges" role="group" aria-label="Time range"></div>
+    <div class="tools">
+      <label class="check"><input type="checkbox" id="emails"> Show emails</label>
+      <div class="seg" id="theme" role="group" aria-label="Theme"></div>
     </div>
   </header>
-  <div class="banner" id="banner"></div>
-  <main id="main">
-    <section class="kpis" id="kpis"></section>
-    <section class="panel chart-panel">
-      <div class="chart-head">
-        <h2>Tokens over time, by account</h2>
-        <span class="hint" id="chart-hint"></span>
-      </div>
-      <div class="legend" id="legend"></div>
-      <div id="chart"><div class="tip" id="tip"></div></div>
-    </section>
-    <section>
-      <div class="section-head">
-        <h2>Accounts<span class="count" id="acct-count"></span></h2>
-        <div class="seg" id="views" role="group" aria-label="View"></div>
-      </div>
-      <div id="accounts"></div>
-    </section>
-  </main>
+  <div class="filters" id="filters"></div>
+  <div id="banner"></div>
+  <main id="main"></main>
 </div>
 <script>
 "use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get: (k, d) => localStorage.getItem("insights." + k) ?? d,
+  set: (k, v) => localStorage.setItem("insights." + k, v),
+};
+const HOUR = 3600e3, DAY = 24 * HOUR;
+const POLL_MS = 30000, BUSY_POLL_MS = 3000;
+const QUOTA_PROVIDERS = ["claude", "codex"];
 const RANGES = ["24h", "7d", "30d", "90d"];
 const SLOTS = 8;
-const REFRESH_MS = 30000;
+
 const state = {
-  range: location.hash.slice(1) || localStorage.getItem("insights.range") || "24h",
-  provider: localStorage.getItem("insights.provider") || "all",
-  view: localStorage.getItem("insights.view") || "cards",
-  data: null,
+  tab: store.get("tab", "quota"),
+  provider: store.get("provider", "all"),
+  showEmails: store.get("showEmails", "0") === "1",
+  theme: store.get("theme", "system"),
+  // Quota
+  burn: store.get("burn", "3h"),
+  usage: store.get("usage", "1"),
+  metric: store.get("metric", "remaining"),
+  windows: JSON.parse(store.get("windows", "{}")),
+  excluded: JSON.parse(store.get("excluded", "{}")),
+  offset: 0,
+  quota: {},
+  // Usage
+  range: store.get("range", "24h"),
+  view: store.get("view", "cards"),
+  summary: null,
   fetchedAt: 0,
   error: null,
 };
 if (!RANGES.includes(state.range)) state.range = "24h";
 
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
+// ---- formatting ----
 function compact(n) {
   n = Number(n) || 0;
   const abs = Math.abs(n);
@@ -217,6 +264,7 @@ function compact(n) {
   return n.toLocaleString();
 }
 function pct(n, digits = 1) { return (Number.isFinite(n) ? n : 0).toFixed(digits).replace(/\.0$/, "") + "%"; }
+function rate(n) { return n >= 10 ? n.toFixed(0) + "%/h" : n >= 0.05 ? n.toFixed(1) + "%/h" : n > 0 ? "<0.1%/h" : "0%/h"; }
 function dur(ms) {
   const s = Math.max(0, Math.round(Math.abs(ms) / 1000));
   if (s < 60) return s + "s";
@@ -228,7 +276,18 @@ function dur(ms) {
   return d + "d" + (h % 24 ? " " + (h % 24) + "h" : "");
 }
 function ago(t) { if (!t) return "never"; const ms = Date.now() - new Date(t).getTime(); return ms < 5000 ? "just now" : dur(ms) + " ago"; }
+function until(t) { const ms = new Date(t).getTime() - Date.now(); return ms <= 0 ? "now" : "in " + dur(ms); }
+function when(t) { return new Date(t).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
 function latency(ms) { return !ms ? "–" : ms < 1000 ? ms + "ms" : (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + "s"; }
+
+// Emails show up in labels and in auth file IDs, so every visible string goes
+// through who() and is masked unless the viewer opted in.
+const EMAIL = /([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+)((?:\.[A-Za-z0-9-]+)*)/g;
+function who(s) {
+  s = String(s ?? "");
+  if (state.showEmails) return s;
+  return s.replace(EMAIL, (_, user, host, rest) => user.slice(0, 2) + "•••@" + host.slice(0, 1) + "•••" + rest);
+}
 
 const PROVIDER_ICON = {
   claude: '<svg viewBox="0 0 16 16" aria-hidden="true"><g stroke="#d97757" stroke-width="2" stroke-linecap="round"><path d="M8 1.5v13M1.5 8h13M3.4 3.4l9.2 9.2M12.6 3.4l-9.2 9.2"/></g></svg>',
@@ -236,6 +295,7 @@ const PROVIDER_ICON = {
 };
 function providerIcon(p) { return PROVIDER_ICON[p] || '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'; }
 function providerName(p) { return { claude: "Claude", codex: "Codex", gemini: "Gemini", "gemini-cli": "Gemini CLI", antigravity: "Antigravity" }[p] || (p ? p[0].toUpperCase() + p.slice(1) : "Unknown"); }
+const REFRESH_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M10 6a4 4 0 1 1-1.2-2.85M10 1.5v2.2H7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const STATUS = {
   active:   { label: "Active",   color: "--good",     icon: '<circle cx="5" cy="5" r="4" fill="currentColor"/>' },
@@ -249,35 +309,384 @@ function statusPill(a) {
   const s = STATUS[a.status] || STATUS.active;
   let text = s.label;
   if (a.statusUntil) text += " · " + dur(new Date(a.statusUntil) - Date.now());
-  const title = a.statusDetail ? ` title="${esc(a.statusDetail)}"` : "";
+  const title = a.statusDetail ? ` title="${esc(who(a.statusDetail))}"` : "";
   return `<span class="pill"${title}><svg viewBox="0 0 10 10" style="color:var(${s.color})" aria-hidden="true">${s.icon}</svg>${esc(text)}</span>`;
 }
 
-// Color follows the account: slots go to the top accounts of the unfiltered
-// range, so switching the provider filter never repaints a survivor.
+function seg(options, current, onPick, label) {
+  const el = document.createElement("div");
+  el.className = "seg";
+  el.setAttribute("role", "group");
+  if (label) el.setAttribute("aria-label", label);
+  el.innerHTML = options.map(([v, l, n]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${v === current}">${esc(l)}${n != null ? `<span class="n">${n}</span>` : ""}</button>`).join("");
+  el.onclick = (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== current) onPick(b.dataset.v); };
+  return el;
+}
+function flabel(text) { const s = document.createElement("span"); s.className = "flabel"; s.textContent = text; return s; }
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+// ---- header ----
+function renderHeader() {
+  const tabs = $("tabs");
+  tabs.innerHTML = [["quota", "Quota"], ["usage", "Usage"]].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${state.tab === v}">${l}</button>`).join("");
+  tabs.onclick = (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== state.tab) { state.tab = b.dataset.v; store.set("tab", state.tab); renderHeader(); load(); } };
+  const theme = seg([["system", "Auto"], ["light", "Light"], ["dark", "Dark"]], state.theme, (v) => { state.theme = v; store.set("theme", v); applyTheme(); renderHeader(); render(); }, "Theme");
+  $("theme").replaceWith(theme);
+  theme.id = "theme";
+  $("emails").checked = state.showEmails;
+}
+function applyTheme() {
+  if (state.theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = state.theme;
+}
+$("emails").onchange = (e) => { state.showEmails = e.target.checked; store.set("showEmails", state.showEmails ? "1" : "0"); render(); };
+
+function providerCounts() {
+  const counts = { claude: 0, codex: 0 };
+  for (const v of Object.values(state.quota)) for (const p of v.providers || []) counts[p.name] = p.accounts;
+  if (state.summary) {
+    for (const p of QUOTA_PROVIDERS) counts[p] = Math.max(counts[p], state.summary.accounts.filter((a) => a.provider === p).length);
+  }
+  return counts;
+}
+
+function renderFilters() {
+  const f = $("filters");
+  f.innerHTML = "";
+  const counts = providerCounts();
+  const extra = state.tab === "usage" && state.summary ? [...new Set(state.summary.accounts.map((a) => a.provider))].filter((p) => !QUOTA_PROVIDERS.includes(p)) : [];
+  const providers = ["all", ...QUOTA_PROVIDERS, ...extra];
+  if (!providers.includes(state.provider)) state.provider = "all";
+  const total = Object.values(counts).reduce((s, n) => s + n, 0);
+  f.append(seg(providers.map((p) => [p, p === "all" ? "All" : providerName(p), p === "all" ? total : counts[p] ?? null]), state.provider, (v) => {
+    state.provider = v; store.set("provider", v); renderFilters(); state.tab === "quota" ? loadQuota() : render();
+  }, "Provider"));
+  if (state.tab === "quota") {
+    f.append(seg([["remaining", "Remaining"], ["drain", "Drain rate"]], state.metric, (v) => { state.metric = v; store.set("metric", v); renderFilters(); render(); }, "Metric"));
+    f.append(flabel("Burn rate"), seg([["1h", "1h"], ["3h", "3h"], ["6h", "6h"]], state.burn, (v) => { state.burn = v; store.set("burn", v); renderFilters(); loadQuota(); }, "Burn rate window"));
+    f.append(flabel("Future usage"), seg([["0.5", "Half"], ["1", "Same as now"], ["2", "Double"]], state.usage, (v) => { state.usage = v; store.set("usage", v); renderFilters(); loadQuota(); }, "Future usage"));
+    const grow = document.createElement("span"); grow.className = "grow"; f.append(grow);
+    const nav = document.createElement("div");
+    nav.className = "nav";
+    const any = Object.values(state.quota)[0];
+    const label = any ? rangeLabel(any.from, any.to) : "";
+    nav.innerHTML = `<button class="btn" type="button" data-d="-1" aria-label="Earlier">‹</button><button class="btn" type="button" data-d="0"${state.offset === 0 ? " disabled" : ""}>Now</button><button class="btn" type="button" data-d="1" aria-label="Later">›</button><span class="range">${esc(label)}</span>`;
+    nav.onclick = (e) => { const b = e.target.closest("button"); if (!b) return; const d = Number(b.dataset.d); state.offset = d === 0 ? 0 : state.offset + d; renderFilters(); loadQuota(); };
+    f.append(nav);
+  } else {
+    f.append(seg(RANGES.map((r) => [r, r]), state.range, (v) => { state.range = v; store.set("range", v); renderFilters(); loadSummary(); }, "Time range"));
+  }
+}
+function rangeLabel(from, to) {
+  const o = { month: "short", day: "numeric" };
+  const a = new Date(from), b = new Date(to);
+  return a.toLocaleDateString(undefined, o) + " – " + b.toLocaleDateString(undefined, o);
+}
+
+// ---- quota tab ----
+function quotaProviders() { return state.provider === "all" ? QUOTA_PROVIDERS : QUOTA_PROVIDERS.includes(state.provider) ? [state.provider] : []; }
+
+function quotaURL(p) {
+  const qs = new URLSearchParams({ provider: p, burn: state.burn, usage: state.usage });
+  if (state.windows[p]) qs.set("window", state.windows[p]);
+  if ((state.excluded[p] || []).length) qs.set("exclude", state.excluded[p].join(","));
+  const prev = state.quota[p];
+  if (state.offset !== 0 && prev) {
+    const span = new Date(prev.to) - new Date(prev.from);
+    const from = Date.now() - span * 4 / 7 + state.offset * span;
+    qs.set("from", Math.floor(from / 1000));
+    qs.set("to", Math.floor((from + span) / 1000));
+  }
+  return "/insights/api/quota?" + qs;
+}
+
+function renderQuota() {
+  const main = $("main");
+  const providers = quotaProviders();
+  if (!providers.length) { main.innerHTML = `<div class="panel empty"><h3>No plan quota for ${esc(providerName(state.provider))}</h3>Only Claude and Codex report plan quota.</div>`; return; }
+  main.innerHTML = "";
+  for (const p of providers) {
+    const v = state.quota[p];
+    if (!v) continue;
+    const section = document.createElement("section");
+    section.append(poolCard(v), accountsTable(v));
+    main.append(section);
+  }
+}
+
+function poolCard(v) {
+  const f = v.forecast;
+  const el = document.createElement("article");
+  el.className = "panel pool";
+  const members = v.accounts.filter((a) => a.inPool).length;
+  const windowSeg = v.windows.length ? seg(v.windows.map((w) => [w.name, w.name, w.accounts]), v.window, (w) => { state.windows[v.provider] = w; store.set("windows", JSON.stringify(state.windows)); loadQuota(); }, "Limit window") : null;
+  const now = Date.now();
+  const tiles = [];
+  if (f.capacity > 0) {
+    tiles.push(tile("Pool empty", f.poolEmptyAt ? until(f.poolEmptyAt) : "Not soon", f.poolEmptyAt ? when(f.poolEmptyAt) : `no time in the next ${Math.round(f.horizonSeconds / 86400)} days with every account at 0`, !!f.poolEmptyAt && new Date(f.poolEmptyAt) - now < DAY));
+    const first = f.firstEmptyID ? v.accounts.find((a) => a.id === f.firstEmptyID) : null;
+    tiles.push(tile("First account empty", f.firstEmptyAt ? until(f.firstEmptyAt) : "None", f.firstEmptyAt ? `${who(first ? first.label : f.firstEmptyID)} · ${when(f.firstEmptyAt)}` : `none in the next ${Math.round(f.horizonSeconds / 86400)} days`, !!f.firstEmptyAt && new Date(f.firstEmptyAt) - now < 6 * HOUR));
+    tiles.push(tile("Next reset", f.nextReset ? `+${pct(f.nextReset.delta, 0)} ${until(f.nextReset.t)}` : "None", f.nextReset ? `${when(f.nextReset.t)} · ${f.nextReset.accounts.length} account${f.nextReset.accounts.length === 1 ? "" : "s"}` : "no reset time reported", false));
+    tiles.push(tile(`Burn, last ${v.burn}`, rate(f.burnPerHour), f.burnPerHour > 0 ? `${pct(f.burnPerHour / members * 1, 1)}/h per account on average` : "no usage in this window", false));
+  }
+  const unknown = f.unknown.length ? `${f.unknown.length} account${f.unknown.length === 1 ? " has" : "s have"} no ${esc(v.window)} reading yet and ${f.unknown.length === 1 ? "is" : "are"} not counted.` : "";
+  el.innerHTML = `
+    <div class="pool-head">
+      <div>
+        <div class="pool-title"><span class="prov">${providerIcon(v.provider)}</span>${esc(providerName(v.provider))} pool <span class="sub">${esc(v.window)} limit · ${members} of ${v.accounts.length} accounts</span></div>
+        ${f.capacity > 0 ? `<div class="hero"><span class="big">${pct(f.remaining, 0)}</span><span class="of">of ${pct(f.capacity, 0)}</span><span class="note">remaining across ${members} account${members === 1 ? "" : "s"}</span></div>` : ""}
+      </div>
+      <div class="tools" data-slot="tools"></div>
+    </div>
+    ${tiles.length ? `<div class="tiles">${tiles.join("")}</div>` : ""}
+    ${f.capacity > 0 ? `<div class="chart"><div class="tip"></div></div>` : `<div class="empty"><h3>No ${esc(v.window)} readings yet</h3>Quota appears after an account serves a request. Use Refresh quota on an account to read it now.</div>`}
+    ${unknown ? `<div class="chart-note">${unknown}</div>` : ""}`;
+  const tools = el.querySelector('[data-slot="tools"]');
+  if (windowSeg) tools.append(windowSeg);
+  const all = document.createElement("button");
+  all.className = "btn" + (v.refreshingAll ? " busy" : "");
+  all.type = "button";
+  all.disabled = v.refreshingAll;
+  all.innerHTML = `${REFRESH_ICON}${v.refreshingAll ? "Refreshing…" : "Refresh all"}`;
+  all.title = "Send one minimal request per enabled account, one at a time, to read fresh quota";
+  all.onclick = () => refresh({ all: true, provider: v.provider });
+  tools.append(all);
+  if (f.capacity > 0) requestAnimationFrame(() => poolChart(el.querySelector(".chart"), v));
+  return el;
+}
+function tile(k, v, d, bad) {
+  return `<div class="tile"><div class="k">${esc(k)}</div><div class="v${bad ? " bad" : ""}">${esc(v)}</div><div class="d" title="${esc(d)}">${esc(d)}</div></div>`;
+}
+
+function timeTicks(from, to, pw) {
+  const span = to - from;
+  const out = [];
+  let step;
+  if (span > 2 * DAY) step = DAY;
+  else { step = [1, 2, 3, 6, 12].map((h) => h * HOUR).find((s) => (pw / (span / s)) >= 64) || 12 * HOUR; }
+  const start = new Date(from);
+  start.setMinutes(0, 0, 0);
+  if (step >= DAY) start.setHours(0);
+  for (let t = start.getTime(); t <= to; t += step) {
+    if (step >= DAY) { const d = new Date(t); d.setHours(0, 0, 0, 0); t = d.getTime(); }
+    else if (new Date(t).getHours() % (step / HOUR) !== 0) continue;
+    if (t >= from) out.push(t);
+  }
+  return out;
+}
+
+function poolChart(el, v) {
+  const f = v.forecast;
+  const drain = state.metric === "drain";
+  const tip = el.querySelector(".tip");
+  const from = new Date(v.from).getTime(), to = new Date(v.to).getTime(), now = new Date(v.generatedAt).getTime();
+  const rec = f.recorded.map((p) => ({ t: new Date(p.t).getTime(), v: drain ? p.drain : p.remaining, p, proj: false }));
+  const proj = f.projected.map((p) => ({ t: new Date(p.t).getTime(), v: drain ? p.drain : p.remaining, p, proj: true }));
+  const W = Math.max(360, el.clientWidth), H = 280;
+  const m = { l: 52, r: 18, t: 26, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const max = drain ? niceMax(Math.max(1, ...rec.map((d) => d.v), ...proj.map((d) => d.v)) * 1.1) : f.capacity;
+  const x = (t) => m.l + ((t - from) / (to - from)) * pw;
+  const y = (val) => m.t + ph - (val / max) * ph;
+  const path = (pts) => pts.map((d, i) => (i ? "L" : "M") + x(d.t).toFixed(1) + "," + y(d.v).toFixed(1)).join("");
+  // Sparse when no account has two readings yet, so no burn can be measured.
+  const sparse = f.observations <= f.accounts.length;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(providerName(v.provider))} pool ${drain ? "drain rate" : "remaining quota"}, recorded and projected">`;
+  svg += `<g class="axis">`;
+  for (let k = 0; k <= 4; k++) {
+    const val = (max / 4) * k, yy = Math.round(y(val)) + 0.5;
+    svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${k === 0 ? "var(--axis)" : "var(--grid)"}" stroke-width="1"/>`;
+    svg += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${drain ? (val >= 10 ? val.toFixed(0) : val.toFixed(1).replace(/\.0$/, "")) + "%/h" : pct(val, 0)}</text>`;
+  }
+  const ticks = timeTicks(from, to, pw);
+  const daily = to - from > 2 * DAY;
+  for (const t of ticks) {
+    const d = new Date(t);
+    const label = daily ? d.toLocaleDateString(undefined, { weekday: "short", day: "numeric" }) : d.getHours() === 0 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const tx = x(t);
+    if (tx < m.l + 14 || tx > W - m.r - 14) continue;
+    svg += `<line x1="${tx}" x2="${tx}" y1="${m.t + ph}" y2="${m.t + ph + 4}" stroke="var(--axis)"/>`;
+    svg += `<text x="${tx}" y="${H - 6}" text-anchor="middle">${esc(label)}</text>`;
+  }
+  svg += `</g>`;
+  svg += `<defs><clipPath id="clip-${v.provider}"><rect x="${m.l}" y="0" width="${pw}" height="${H}"/></clipPath></defs><g clip-path="url(#clip-${v.provider})">`;
+  if (rec.length >= 2) {
+    svg += `<path d="${path(rec)}L${x(rec[rec.length - 1].t)},${y(0)}L${x(rec[0].t)},${y(0)}Z" fill="var(--accent-wash)"/>`;
+    svg += `<path d="${path(rec)}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  if (proj.length >= 2) svg += `<path d="${path(proj)}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round" opacity="0.85"/>`;
+  svg += `</g>`;
+  if (f.historyStart && new Date(f.historyStart).getTime() > from && x(now) - x(new Date(f.historyStart).getTime()) > 130) {
+    const hx = x(new Date(f.historyStart).getTime());
+    svg += `<line x1="${hx}" x2="${hx}" y1="${m.t}" y2="${m.t + ph}" stroke="var(--grid)" stroke-width="1"/><text class="axis" x="${hx - 6}" y="${m.t + 12}" text-anchor="end" fill="var(--muted)" font-size="11">no readings before</text>`;
+  }
+  if (now >= from && now <= to) {
+    const nx = Math.round(x(now)) + 0.5;
+    svg += `<line x1="${nx}" x2="${nx}" y1="${m.t - 8}" y2="${m.t + ph}" stroke="var(--ink-2)" stroke-width="1"/>`;
+    svg += `<text x="${nx}" y="${m.t - 12}" text-anchor="middle" fill="var(--ink-2)" font-size="11" font-weight="600">Now</text>`;
+    const cur = rec.length ? rec[rec.length - 1] : null;
+    if (cur) svg += `<circle cx="${x(cur.t)}" cy="${y(cur.v)}" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/>`;
+  }
+  if (!drain) {
+    // Label reset jumps sparingly: skip one that would collide with the previous label.
+    let lastX = -1e9;
+    for (const r of f.resets) {
+      const t = new Date(r.t).getTime();
+      if (r.delta < 1 || t < from || t > to) continue;
+      const rx = x(t);
+      if (rx - lastX < 34 || Math.abs(rx - x(now)) < 18) continue;
+      lastX = rx;
+      const after = (r.projected ? proj : rec).find((d) => d.t >= t);
+      const ry = after ? y(after.v) : m.t;
+      const ly = Math.max(m.t + 10, ry - 7);
+      svg += `<text class="ann" x="${rx}" y="${ly}" text-anchor="middle" fill="${r.projected ? "var(--ink-2)" : "var(--muted)"}">+${pct(r.delta, 0)}</text>`;
+    }
+    if (f.poolEmptyAt) {
+      const t = new Date(f.poolEmptyAt).getTime();
+      if (t >= from && t <= to) svg += `<circle cx="${x(t)}" cy="${y(0)}" r="4.5" fill="var(--critical)" stroke="var(--surface)" stroke-width="2"/><text x="${x(t)}" y="${y(0) - 10}" text-anchor="middle" fill="var(--ink)" font-size="11" font-weight="600">Pool empty</text>`;
+    }
+  }
+  svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" stroke="var(--ink-2)" stroke-width="1" opacity="0"/><circle class="cdot" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" opacity="0"/>`;
+  svg += `<rect class="hit" x="${m.l}" y="0" width="${pw}" height="${H}" fill="transparent"/></svg>`;
+  el.innerHTML = svg;
+  el.append(tip);
+  const key = document.createElement("div");
+  key.className = "chart-key";
+  key.innerHTML = `<span><i class="key-line"></i>Recorded</span><span><i class="key-line dash"></i>Projected at ${state.usage === "1" ? "the current" : state.usage === "2" ? "double the" : "half the"} ${esc(v.burn)} burn</span>` + (drain ? "" : `<span>+N% marks a reset</span>`);
+  el.append(key);
+  if (sparse) {
+    const note = document.createElement("div");
+    note.className = "chart-note";
+    note.textContent = "Sparse history: each account has one reading so far, so the chart shows the current point and a projection with no measured burn. Burn and runway fill in as accounts serve requests or are refreshed.";
+    el.append(note);
+  }
+
+  const all = [...rec, ...proj.slice(1)];
+  const cross = el.querySelector(".cross"), dot = el.querySelector(".cdot"), hit = el.querySelector(".hit");
+  hit.addEventListener("pointermove", (e) => {
+    if (!all.length) return;
+    const rect = el.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) * (W / rect.width);
+    const t = from + ((sx - m.l) / pw) * (to - from);
+    let best = all[0];
+    for (const d of all) if (Math.abs(d.t - t) < Math.abs(best.t - t)) best = d;
+    const bx = x(best.t);
+    cross.setAttribute("x1", bx); cross.setAttribute("x2", bx); cross.setAttribute("opacity", "0.35");
+    dot.setAttribute("cx", bx); dot.setAttribute("cy", y(best.v)); dot.setAttribute("opacity", "1");
+    const line = `<i class="key-line${best.proj ? " dash" : ""}"></i>`;
+    tip.innerHTML = `<div class="t">${esc(when(best.t))}${best.proj ? " · projected" : ""}</div>` +
+      `<div class="row">${line}<span>Remaining</span><b>${pct(best.p.remaining, 0)} <span style="color:var(--muted);font-weight:500">of ${pct(f.capacity, 0)}</span></b></div>` +
+      `<div class="row"><span></span><span>Drain</span><b>${rate(best.p.drain)}</b></div>`;
+    tip.style.display = "block";
+    const px = bx * (rect.width / W), tw = tip.offsetWidth;
+    tip.style.left = Math.min(rect.width - tw, Math.max(0, px + 14 + tw > rect.width ? px - tw - 14 : px + 14)) + "px";
+    tip.style.top = "8px";
+  });
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("opacity", "0"); dot.setAttribute("opacity", "0"); });
+}
+
+function accountsTable(v) {
+  const wrap = document.createElement("div");
+  wrap.className = "panel acct";
+  const names = v.windows.map((w) => w.name);
+  for (const a of v.accounts) for (const w of a.windows) if (!names.includes(w.name)) names.push(w.name);
+  const fc = new Map(v.forecast.accounts.map((a) => [a.id, a]));
+  const excluded = new Set(state.excluded[v.provider] || []);
+  const rows = v.accounts.map((a) => {
+    const f = fc.get(a.id);
+    const winCells = names.map((n) => {
+      const w = a.windows.find((x) => x.name === n);
+      if (!w) return `<td class="wcell na">–</td>`;
+      const remaining = w.resetPassed ? 100 : Math.max(0, 100 - w.usedPercent);
+      const cls = remaining <= 0 ? "crit" : remaining < 20 ? "warn" : "";
+      const resetLine = !w.resetsAt ? "no reset time" : w.resetPassed ? `reset ${ago(w.resetsAt)}, awaiting a reading` : when(w.resetsAt);
+      return `<td class="wcell${w.resetPassed ? " passed" : ""}"><div class="wtop"><b>${pct(remaining, 0)}</b><span>${w.resetsAt && !w.resetPassed ? until(w.resetsAt) : ""}</span></div>` +
+        `<div class="meter ${cls}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${remaining}" aria-label="${esc(n)} remaining"><i style="width:${remaining}%"></i></div><div class="wsub">${esc(resetLine)}</div></td>`;
+    }).join("");
+    let runway = `<span class="na">–</span>`;
+    if (f) {
+      if (f.emptyAt) runway = `<span class="runway${new Date(f.emptyAt) - Date.now() < 6 * HOUR ? " bad" : ""}" title="${esc(when(f.emptyAt))}">${until(f.emptyAt).replace("in ", "")}</span>`;
+      else runway = f.burnPerHour > 0 ? `Over ${Math.round(v.forecast.horizonSeconds / 86400)}d` : `<span class="na">Idle</span>`;
+    }
+    const refreshing = a.refreshing || (v.refreshingAll && a.status !== "disabled");
+    const canRefresh = a.status !== "disabled";
+    const inPoolBox = a.status === "disabled" ? "" : `<input type="checkbox" data-pool="${esc(a.id)}" ${excluded.has(a.id) ? "" : "checked"} title="Count this account in the pool" aria-label="Count in pool">`;
+    return `<tr class="${a.excluded || a.status === "disabled" ? "out" : ""}">
+      <td class="keep"><div class="who">${inPoolBox}<div style="min-width:0"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div>
+        <div class="meta">${statusPill(a)}${a.plan ? `<span>${esc(a.plan)}</span>` : ""}<span title="${a.observedAt ? esc(when(a.observedAt)) : ""}">${a.observedAt ? "read " + ago(a.observedAt) : "never read"}</span></div>
+        ${a.refreshError ? `<div class="err" title="${esc(who(a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
+      ${winCells}
+      <td class="num">${f ? rate(f.burnPerHour) : `<span class="na">–</span>`}</td>
+      <td class="num">${runway}</td>
+      <td class="num keep">${canRefresh ? `<button class="btn${refreshing ? " busy" : ""}" type="button" data-refresh="${esc(a.id)}" ${refreshing ? "disabled" : ""}>${REFRESH_ICON}${refreshing ? "Refreshing…" : "Refresh quota"}</button>` : ""}</td>
+    </tr>`;
+  }).join("");
+  wrap.innerHTML = `<table class="q"><thead><tr><th>Account</th>${names.map((n) => `<th>${esc(n)} remaining</th>`).join("")}<th class="num">Burn (${esc(v.window)}, ${esc(v.burn)})</th><th class="num">Runway</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="${names.length + 4}" class="na">No ${esc(providerName(v.provider))} accounts.</td></tr>`}</tbody></table>`;
+  wrap.onclick = (e) => {
+    const b = e.target.closest("button[data-refresh]");
+    if (b) refresh({ authID: b.dataset.refresh });
+  };
+  wrap.onchange = (e) => {
+    const box = e.target.closest("input[data-pool]");
+    if (!box) return;
+    const set = new Set(state.excluded[v.provider] || []);
+    box.checked ? set.delete(box.dataset.pool) : set.add(box.dataset.pool);
+    state.excluded[v.provider] = [...set];
+    store.set("excluded", JSON.stringify(state.excluded));
+    loadQuota();
+  };
+  return wrap;
+}
+
+async function refresh(body) {
+  if (body.authID) {
+    for (const v of Object.values(state.quota)) for (const a of v.accounts) if (a.id === body.authID) a.refreshing = true;
+  } else if (state.quota[body.provider]) state.quota[body.provider].refreshingAll = true;
+  render();
+  try {
+    const res = await fetch("/insights/api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok && res.status !== 502) {
+      const err = await res.json().catch(() => ({}));
+      state.error = err.error || `HTTP ${res.status}`;
+    }
+  } catch (err) {
+    state.error = err.message;
+  }
+  loadQuota();
+}
+
+// ---- usage tab (per-account token usage) ----
 function assignColors(accounts) {
   const map = new Map();
   accounts.filter((a) => a.tokens.total > 0).slice(0, SLOTS).forEach((a, i) => map.set(a.id, `var(--s${i + 1})`));
   return map;
 }
-
-function visibleAccounts() {
-  const all = state.data ? state.data.accounts : [];
+function usageAccounts() {
+  const all = state.summary ? state.summary.accounts : [];
   return state.provider === "all" ? all : all.filter((a) => a.provider === state.provider);
 }
-
-function renderControls() {
-  const providers = ["all", ...new Set((state.data?.accounts || []).map((a) => a.provider).filter(Boolean))];
-  if (!providers.includes(state.provider)) state.provider = "all";
-  seg($("providers"), providers.map((p) => [p, p === "all" ? "All providers" : providerName(p)]), state.provider, (v) => { state.provider = v; localStorage.setItem("insights.provider", v); render(); });
-  seg($("ranges"), RANGES.map((r) => [r, r]), state.range, (v) => { state.range = v; localStorage.setItem("insights.range", v); history.replaceState(null, "", "#" + v); load(); });
-  seg($("views"), [["cards", "Cards"], ["table", "Table"]], state.view, (v) => { state.view = v; localStorage.setItem("insights.view", v); renderAccounts(); });
+function renderUsage() {
+  const d = state.summary;
+  if (!d) return;
+  const accounts = usageAccounts();
+  const colors = assignColors(d.accounts);
+  const main = $("main");
+  main.innerHTML = `<section class="kpis" id="kpis"></section>
+    <section class="panel chart-panel"><div class="chart-head"><h2>Tokens over time, by account</h2><span class="hint" id="chart-hint"></span></div><div class="legend" id="legend"></div><div id="uchart" style="position:relative"><div class="tip" id="utip"></div></div></section>
+    <section><div class="section-head"><h2>Accounts<span class="count">${accounts.length}</span></h2><div id="views"></div></div><div id="accounts"></div></section>`;
+  renderKPIs(accounts);
+  renderUsageChart(accounts, colors);
+  const views = seg([["cards", "Cards"], ["table", "Table"]], state.view, (v) => { state.view = v; store.set("view", v); renderUsage(); }, "View");
+  $("views").replaceWith(views);
+  $("accounts").innerHTML = !accounts.length ? `<div class="panel empty"><h3>No accounts loaded</h3>Add OAuth accounts to the auth directory and they will show up here.</div>`
+    : state.view === "table" ? usageTable(accounts) : `<div class="grid">${accounts.map((a) => card(a, colors)).join("")}</div>`;
 }
-function seg(el, options, current, onPick) {
-  el.innerHTML = options.map(([v, l]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${v === current}">${esc(l)}</button>`).join("");
-  el.onclick = (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== current) { onPick(b.dataset.v); renderControls(); } };
-}
-
 function renderKPIs(accounts) {
   const t = accounts.reduce((acc, a) => {
     acc.requests += a.requests; acc.failures += a.failures;
@@ -287,85 +696,59 @@ function renderKPIs(accounts) {
   }, { requests: 0, failures: 0, active: 0, tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
   const failRate = t.requests ? (t.failures / t.requests) * 100 : 0;
   const usable = accounts.filter((a) => a.status === "active").length;
+  const per = (total) => { const v = total / Math.max(1, state.summary.buckets.length); return v === 0 ? "0" : v >= 10000 ? compact(v) : v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1); };
+  const kpi = (label, value, detail) => `<div class="panel kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="detail">${esc(detail)}</div></div>`;
   $("kpis").innerHTML = [
-    kpi("Requests", compact(t.requests), `${perBucket(t.requests)} per ${state.data.bucket}`),
+    kpi("Requests", compact(t.requests), `${per(t.requests)} per ${state.summary.bucket}`),
     kpi("Tokens", compact(t.tokens.total), `in ${compact(t.tokens.input)} · out ${compact(t.tokens.output + t.tokens.reasoning)} · cache ${compact(t.tokens.cacheRead + t.tokens.cacheWrite)}`),
     kpi("Failure rate", pct(failRate), `${compact(t.failures)} failed of ${compact(t.requests)}`),
     kpi("Active accounts", `${t.active}<small> / ${accounts.length}</small>`, `${usable} usable now · ${accounts.length - t.active} idle in ${state.range}`),
   ].join("");
 }
-function perBucket(total) {
-  const v = total / Math.max(1, state.data.buckets.length);
-  if (v === 0) return "0";
-  return v >= 10000 ? compact(v) : v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
-}
-function kpi(label, value, detail) {
-  return `<div class="panel kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="detail">${esc(detail)}</div></div>`;
-}
-
 function bucketLabel(t, long) {
   const d = new Date(t);
-  if (state.data.bucket === "day") return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(long ? { weekday: "short" } : {}) });
+  if (state.summary.bucket === "day") return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(long ? { weekday: "short" } : {}) });
   const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   if (!long && state.range === "24h") return d.getHours() === 0 ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : time;
   return d.toLocaleDateString(undefined, { weekday: long ? undefined : "short", month: "short", day: "numeric" }) + (long ? " " + time : "");
 }
-
-// Ticks land on round local times: every few hours for 24h, midnights for 7d,
-// and every few days for the daily ranges.
 function tickIndexes(buckets, pw) {
   const n = buckets.length;
   const hours = buckets.map((t) => new Date(t).getHours());
-  if (state.data.bucket === "hour" && state.range === "24h") {
+  if (state.summary.bucket === "hour" && state.range === "24h") {
     const step = pw / n * 3 >= 64 ? 3 : 6;
     return buckets.map((_, i) => i).filter((i) => hours[i] % step === 0);
   }
-  if (state.data.bucket === "hour") return buckets.map((_, i) => i).filter((i) => hours[i] === 0);
+  if (state.summary.bucket === "hour") return buckets.map((_, i) => i).filter((i) => hours[i] === 0);
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(pw / 64))));
   return buckets.map((_, i) => i).filter((i) => (n - 1 - i) % every === 0);
 }
-function niceMax(v) {
-  if (v <= 0) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
-  return 10 * p;
-}
-
-function renderChart(accounts, colors) {
-  const el = $("chart");
-  const tip = $("tip");
-  const buckets = state.data.buckets;
-  const n = buckets.length;
+function renderUsageChart(accounts, colors) {
+  const el = $("uchart"), tip = $("utip");
+  const buckets = state.summary.buckets, n = buckets.length;
   const used = accounts.filter((a) => a.tokens.total > 0);
   const named = used.filter((a) => colors.has(a.id));
   const rest = used.filter((a) => !colors.has(a.id));
   const seen = new Map();
   for (const a of used) seen.set(a.label, (seen.get(a.label) || 0) + 1);
   // One person often has a Claude and a Codex account under the same email.
-  const nameOf = (a) => (seen.get(a.label) > 1 ? `${a.label} · ${providerName(a.provider)}` : a.label);
+  const nameOf = (a) => who(seen.get(a.label) > 1 ? `${a.label} · ${providerName(a.provider)}` : a.label);
   const series = named.map((a) => ({ id: a.id, label: nameOf(a), color: colors.get(a.id), values: a.series }));
-  if (rest.length) {
-    series.push({ id: "__other", label: `Other (${rest.length})`, color: "var(--other)", values: buckets.map((_, i) => rest.reduce((s, a) => s + a.series[i], 0)) });
-  }
+  if (rest.length) series.push({ id: "__other", label: `Other (${rest.length})`, color: "var(--other)", values: buckets.map((_, i) => rest.reduce((s, a) => s + a.series[i], 0)) });
   $("legend").innerHTML = series.length > 1 ? series.map((s) => `<span><i class="sw" style="background:${s.color}"></i>${esc(s.label)}</span>`).join("") : "";
-  $("chart-hint").textContent = `${state.data.bucket === "day" ? "Daily" : "Hourly"} totals · hover a column for the breakdown`;
-
-  const W = Math.max(320, el.clientWidth);
-  const H = 220;
+  $("chart-hint").textContent = `${state.summary.bucket === "day" ? "Daily" : "Hourly"} totals · hover a column for the breakdown`;
+  const W = Math.max(320, el.clientWidth), H = 220;
   const m = { l: 44, r: 8, t: 8, b: 24 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   const totals = buckets.map((_, i) => series.reduce((s, x) => s + x.values[i], 0));
   const max = niceMax(Math.max(0, ...totals));
-  const slot = pw / n;
-  const bw = Math.max(1, Math.min(24, slot - 2));
+  const slot = pw / n, bw = Math.max(1, Math.min(24, slot - 2));
   const y = (v) => m.t + ph - (v / max) * ph;
-  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Stacked tokens over time by account">`;
-  svg += `<g class="axis">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Stacked tokens over time by account"><g class="axis">`;
   const tickCount = used.length ? 4 : 0;
   for (let k = 0; k <= tickCount; k++) {
     const v = tickCount ? (max / 4) * k : 0, yy = Math.round(y(v)) + 0.5;
-    svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${k === 0 ? "var(--axis)" : "var(--grid)"}" stroke-width="1"/>`;
-    svg += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${compact(v)}</text>`;
+    svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${k === 0 ? "var(--axis)" : "var(--grid)"}" stroke-width="1"/><text x="${m.l - 8}" y="${yy + 4}" text-anchor="end">${compact(v)}</text>`;
   }
   for (const i of tickIndexes(buckets, pw)) {
     const label = bucketLabel(buckets[i]);
@@ -383,63 +766,34 @@ function renderChart(accounts, colors) {
       const y0 = y(base), y1 = y(base + v);
       base += v;
       const gap = j < segs.length - 1 && y0 - y1 > 3 ? 2 : 0;
-      const h = Math.max(1, y0 - y1 - gap);
-      const top = y0 - h;
+      const h = Math.max(1, y0 - y1 - gap), top = y0 - h;
       if (j === segs.length - 1 && h > 4 && bw >= 6) {
         const r = Math.min(4, bw / 2, h);
         svg += `<path d="M${x},${y0}V${top + r}Q${x},${top} ${x + r},${top}H${x + bw - r}Q${x + bw},${top} ${x + bw},${top + r}V${y0}Z" fill="${s.color}"/>`;
-      } else {
-        svg += `<rect x="${x}" y="${top}" width="${bw}" height="${h}" fill="${s.color}"/>`;
-      }
+      } else svg += `<rect x="${x}" y="${top}" width="${bw}" height="${h}" fill="${s.color}"/>`;
     });
   }
-  if (!used.length) {
-    svg += `<text x="${m.l + pw / 2}" y="${m.t + ph / 2}" text-anchor="middle" fill="var(--muted)" font-size="12">No usage recorded in this range yet</text>`;
-  }
-  svg += `<rect id="hit" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+  if (!used.length) svg += `<text x="${m.l + pw / 2}" y="${m.t + ph / 2}" text-anchor="middle" fill="var(--muted)" font-size="12">No usage recorded in this range yet</text>`;
+  svg += `<rect id="uhit" x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
   el.innerHTML = svg;
   el.appendChild(tip);
-
-  const band = el.querySelector("#hover-band");
-  const hit = el.querySelector("#hit");
-  hit.addEventListener("mousemove", (e) => {
+  const band = el.querySelector("#hover-band"), hit = el.querySelector("#uhit");
+  hit.addEventListener("pointermove", (e) => {
     const rect = el.getBoundingClientRect();
     const sx = (e.clientX - rect.left) * (W / rect.width);
     const i = Math.min(n - 1, Math.max(0, Math.floor((sx - m.l) / slot)));
-    band.setAttribute("x", m.l + slot * i);
-    band.setAttribute("opacity", "0.05");
+    band.setAttribute("x", m.l + slot * i); band.setAttribute("opacity", "0.05");
     const rows = series.map((s) => ({ s, v: s.values[i] })).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
     tip.innerHTML = `<div class="t">${esc(bucketLabel(buckets[i], true))}</div>` +
       (rows.length ? rows.map((r) => `<div class="row"><i class="sw" style="background:${r.s.color}"></i><span>${esc(r.s.label)}</span><b>${compact(r.v)}</b></div>`).join("") : `<div class="row"><span></span><span>No usage</span><b></b></div>`) +
       `<div class="total"><span>Total</span><b>${compact(totals[i])}</b></div>`;
     tip.style.display = "block";
-    const px = (m.l + slot * (i + 0.5)) * (rect.width / W);
-    const tw = tip.offsetWidth;
+    const px = (m.l + slot * (i + 0.5)) * (rect.width / W), tw = tip.offsetWidth;
     tip.style.left = Math.min(rect.width - tw, Math.max(0, px + 14 + tw > rect.width ? px - tw - 14 : px + 14)) + "px";
     tip.style.top = "8px";
   });
-  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; band.setAttribute("opacity", "0"); });
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; band.setAttribute("opacity", "0"); });
 }
-
-function quotaBlock(a) {
-  const q = a.quota || { windows: [] };
-  if (!q.windows.length) {
-    const why = a.provider === "claude" || a.provider === "codex" ? "No quota observed yet. It appears after this account serves a request." : "This provider does not report plan quota.";
-    return `<div class="qempty">${why}</div>`;
-  }
-  const now = Date.now();
-  const rows = q.windows.map((w) => {
-    const used = Math.max(0, Math.min(100, w.usedPercent));
-    const reset = w.resetsAt ? new Date(w.resetsAt).getTime() : 0;
-    const stale = reset && reset < now;
-    const cls = used >= 100 ? "crit" : used >= 80 ? "warn" : "";
-    const resetText = !reset ? "" : stale ? `window reset ${dur(now - reset)} ago, value is from before the reset` : `resets in ${dur(reset - now)} · ${new Date(reset).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
-    return `<div class="qrow${stale ? " stale" : ""}"><span class="qn" title="${esc(w.name)}">${esc(w.name)}</span><div class="bar ${cls}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${used}" aria-label="${esc(w.name)} quota used"><i style="width:${used}%"></i></div><span class="qp">${pct(used, 0)}</span>${resetText ? `<span class="qreset">${resetText}</span>` : ""}</div>`;
-  }).join("");
-  const plan = q.plan ? `${esc(q.plan)} plan` : "";
-  return `<div class="quota">${rows}<div class="qfoot"><span>${plan}</span><span>observed ${ago(q.observedAt)}</span></div></div>`;
-}
-
 function sparkline(values, color) {
   const n = values.length, max = Math.max(1, ...values);
   const W = 300, H = 36;
@@ -447,7 +801,6 @@ function sparkline(values, color) {
   const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join("");
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${line}L${W},${H}L0,${H}Z" fill="${color}" opacity="0.1"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
-
 function card(a, colors) {
   const idle = a.requests === 0;
   const color = colors.get(a.id) || "var(--muted)";
@@ -457,12 +810,8 @@ function card(a, colors) {
   const models = a.topModels.length ? `<div class="models">${a.topModels.map((m) => `<div class="mrow"><i class="fill" style="width:${(m.tokens / maxModel) * 100}%"></i><span>${esc(m.model)}</span><span>${compact(m.tokens)} · ${compact(m.requests)} req</span></div>`).join("")}</div>` : "";
   const swatch = colors.has(a.id) ? `<i class="sw" style="background:${color}" title="Chart color"></i>` : "";
   return `<article class="panel card${idle ? " idle" : ""}">
-    <div class="card-head">
-      <div class="prov" title="${esc(providerName(a.provider))}">${providerIcon(a.provider)}</div>
-      <div class="who"><div class="name" title="${esc(a.label)}">${esc(a.label)}</div><div class="meta">${esc(providerName(a.provider))} · ${esc(a.id)}</div></div>
-      ${swatch}${statusPill(a)}
-    </div>
-    ${quotaBlock(a)}
+    <div class="card-head"><div class="prov" title="${esc(providerName(a.provider))}">${providerIcon(a.provider)}</div>
+      <div class="who"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div><div class="meta">${esc(providerName(a.provider))} · ${esc(who(a.id))}</div></div>${swatch}${statusPill(a)}</div>
     <div class="stats">
       <div class="stat"><div class="k">Requests</div><div class="v">${compact(a.requests)}</div></div>
       <div class="stat"><div class="k">Tokens</div><div class="v">${compact(t.total)}</div></div>
@@ -475,76 +824,79 @@ function card(a, colors) {
     <div class="lastused"><span>${idle ? `Idle in the last ${state.range}` : ""}</span><span>last used ${ago(a.lastUsedAt)}</span></div>
   </article>`;
 }
-
-function table(accounts) {
-  const rows = accounts.map((a) => {
-    const q = (a.quota?.windows || []).map((w) => `${esc(w.name)} ${pct(w.usedPercent, 0)}`).join(" · ") || "–";
-    return `<tr class="${a.requests ? "" : "idle"}"><td title="${esc(a.id)}">${esc(a.label)}</td><td style="text-align:left">${esc(providerName(a.provider))}</td><td style="text-align:left">${esc((STATUS[a.status] || STATUS.active).label)}</td><td style="text-align:left">${q}</td><td>${a.requests.toLocaleString()}</td><td>${a.failures.toLocaleString()}</td><td>${a.tokens.input.toLocaleString()}</td><td>${(a.tokens.output + a.tokens.reasoning).toLocaleString()}</td><td>${a.tokens.cacheRead.toLocaleString()}</td><td>${a.tokens.cacheWrite.toLocaleString()}</td><td>${a.tokens.total.toLocaleString()}</td><td>${latency(a.avgLatencyMs)}</td><td>${ago(a.lastUsedAt)}</td></tr>`;
-  }).join("");
-  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Account</th><th style="text-align:left">Provider</th><th style="text-align:left">Status</th><th style="text-align:left">Quota</th><th>Requests</th><th>Failures</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total tokens</th><th>Avg latency</th><th>Last used</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+function usageTable(accounts) {
+  const rows = accounts.map((a) => `<tr class="${a.requests ? "" : "idle"}"><td title="${esc(who(a.id))}">${esc(who(a.label))}</td><td style="text-align:left">${esc(providerName(a.provider))}</td><td style="text-align:left">${esc((STATUS[a.status] || STATUS.active).label)}</td><td>${a.requests.toLocaleString()}</td><td>${a.failures.toLocaleString()}</td><td>${a.tokens.input.toLocaleString()}</td><td>${(a.tokens.output + a.tokens.reasoning).toLocaleString()}</td><td>${a.tokens.cacheRead.toLocaleString()}</td><td>${a.tokens.cacheWrite.toLocaleString()}</td><td>${a.tokens.total.toLocaleString()}</td><td>${latency(a.avgLatencyMs)}</td><td>${ago(a.lastUsedAt)}</td></tr>`).join("");
+  return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Account</th><th style="text-align:left">Provider</th><th style="text-align:left">Status</th><th>Requests</th><th>Failures</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total tokens</th><th>Avg latency</th><th>Last used</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-function renderAccounts() {
-  if (!state.data) return;
-  const accounts = visibleAccounts();
-  const colors = assignColors(state.data.accounts);
-  $("acct-count").textContent = accounts.length;
-  if (!accounts.length) {
-    $("accounts").innerHTML = `<div class="panel empty"><h3>No accounts loaded</h3>Add OAuth accounts to the auth directory and they will show up here.</div>`;
-    return;
-  }
-  $("accounts").innerHTML = state.view === "table" ? table(accounts) : `<div class="grid">${accounts.map((a) => card(a, colors)).join("")}</div>`;
-}
-
+// ---- loading ----
 function render() {
-  if (!state.data) return;
-  const accounts = visibleAccounts();
-  renderControls();
-  renderKPIs(accounts);
-  renderChart(accounts, assignColors(state.data.accounts));
-  renderAccounts();
+  renderFilters();
+  if (state.tab === "quota") renderQuota(); else renderUsage();
   const notes = [];
-  if (state.data.loading) notes.push("Still loading usage history from disk; totals will grow for a few seconds.");
-  if (state.data.droppedEvents) notes.push(`${state.data.droppedEvents.toLocaleString()} usage events were counted but not written to disk because the write buffer was full.`);
-  $("banner").style.display = notes.length ? "block" : "none";
-  $("banner").textContent = notes.join(" ");
+  if (state.error) notes.push(state.error);
+  if (state.summary?.loading) notes.push("Still loading history from disk; numbers will grow for a few seconds.");
+  if (state.summary?.droppedEvents) notes.push(`${state.summary.droppedEvents.toLocaleString()} history entries were kept in memory but not written to disk because the write buffer was full.`);
+  $("banner").innerHTML = notes.length ? `<div class="banner">${notes.map(esc).join(" ")}</div>` : "";
 }
-
 function renderSub() {
   const sub = $("sub");
-  if (state.error) { sub.className = "sub stale"; sub.innerHTML = `<span class="dot"></span>Update failed: ${esc(state.error)} · retrying every 30s`; return; }
+  if (state.error) { sub.className = "sub stale"; sub.innerHTML = `<span class="dot"></span>Last update failed · retrying`; return; }
   if (!state.fetchedAt) return;
   sub.className = "sub";
-  sub.innerHTML = `<span class="dot"></span>Updated ${ago(state.fetchedAt)} · refreshes every 30s · local only`;
+  sub.innerHTML = `<span class="dot"></span>Updated ${ago(state.fetchedAt)} · local only`;
 }
 
-let inflight = null;
-async function load() {
-  if (inflight) inflight.abort();
-  inflight = new AbortController();
+let controller = null;
+async function fetchJSON(url, signal) {
+  const res = await fetch(url, { signal, cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from ${url.split("?")[0]}`);
+  return res.json();
+}
+async function run(task) {
+  if (controller) controller.abort();
+  controller = new AbortController();
   $("main").classList.add("loading-hold");
   try {
-    const res = await fetch(`/insights/api/summary?range=${encodeURIComponent(state.range)}`, { signal: inflight.signal, cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    state.data = await res.json();
+    await task(controller.signal);
     state.fetchedAt = Date.now();
     state.error = null;
-    render();
   } catch (err) {
     if (err.name === "AbortError") return;
     state.error = err.message;
   } finally {
     $("main").classList.remove("loading-hold");
-    renderSub();
   }
+  render();
+  renderSub();
+  schedule();
+}
+function loadQuota() {
+  return run(async (signal) => {
+    const views = await Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
+    for (const v of views) state.quota[v.provider] = v;
+  });
+}
+function loadSummary() {
+  return run(async (signal) => { state.summary = await fetchJSON(`/insights/api/summary?range=${encodeURIComponent(state.range)}`, signal); });
+}
+function load() { return state.tab === "quota" ? loadQuota() : loadSummary(); }
+
+// Poll faster while a refresh runs so its in-flight state clears promptly.
+let timer = null;
+function schedule() {
+  clearTimeout(timer);
+  const busy = Object.values(state.quota).some((v) => v.refreshingAll || v.accounts.some((a) => a.refreshing));
+  timer = setTimeout(load, state.tab === "quota" && busy ? BUSY_POLL_MS : POLL_MS);
 }
 
-renderControls();
+applyTheme();
+renderHeader();
 load();
-setInterval(load, REFRESH_MS);
 setInterval(renderSub, 1000);
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 </script>
 </body>
 </html>
