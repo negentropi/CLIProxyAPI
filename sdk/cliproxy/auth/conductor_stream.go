@@ -244,9 +244,17 @@ func (m *Manager) wrapStreamResult(ctx context.Context, auth *Auth, provider, re
 }
 
 func streamPayloadCompletionFlags(payload []byte) (completed, incomplete bool) {
-	if len(payload) == 0 {
-		return false, false
-	}
+	forEachStreamJSONObject(payload, func(data []byte) {
+		comp, incomp := jsonObjectCompletionFlags(data)
+		completed = completed || comp
+		incomplete = incomplete || incomp
+	})
+	return completed, incomplete
+}
+
+// forEachStreamJSONObject calls visit with each JSON object event in an SSE or
+// newline-delimited payload, skipping comments, SSE fields and [DONE].
+func forEachStreamJSONObject(payload []byte, visit func(data []byte)) {
 	for _, rawLine := range bytes.Split(payload, []byte("\n")) {
 		line := bytes.TrimSpace(rawLine)
 		if len(line) == 0 || bytes.HasPrefix(line, []byte(":")) || bytes.HasPrefix(line, []byte("event:")) || bytes.HasPrefix(line, []byte("id:")) || bytes.HasPrefix(line, []byte("retry:")) {
@@ -256,21 +264,11 @@ func streamPayloadCompletionFlags(payload []byte) (completed, incomplete bool) {
 		if bytes.HasPrefix(line, []byte("data:")) {
 			data = bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
 		}
-		if bytes.Equal(data, []byte("[DONE]")) {
-			continue
-		}
 		if len(data) < 2 || data[0] != '{' || data[len(data)-1] != '}' {
 			continue
 		}
-		comp, incomp := jsonObjectCompletionFlags(data)
-		if comp {
-			completed = true
-		}
-		if incomp {
-			incomplete = true
-		}
+		visit(data)
 	}
-	return completed, incomplete
 }
 
 func jsonObjectCompletionFlags(rawJSON []byte) (completed, incomplete bool) {
@@ -680,43 +678,44 @@ func (m *Manager) executeStreamWithModelPool(ctx context.Context, executor Provi
 	return nil, preferredExecutionAttemptError(lastErr, upstreamErr)
 }
 
-// verificationStoppedAtTokenLimit reports whether a verification response was
-// cut off only by its own tiny output budget. The minimal verify prompt caps
-// output at 16 tokens and Claude usually answers longer, so the upstream ends
-// with incomplete reason max_output_tokens (or stop_reason max_tokens). That
-// still proves the credential works and must count as a completed check.
-func verificationStoppedAtTokenLimit(payload []byte) bool {
-	for _, rawLine := range bytes.Split(payload, []byte("\n")) {
-		data := bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(rawLine), []byte("data:")))
-		if len(data) < 2 || data[0] != '{' {
-			continue
+// verificationStreamFlags is streamPayloadCompletionFlags for the verify
+// probe. The probe caps output at 16 tokens and Claude usually answers longer,
+// so an event that stops only at max_output_tokens proves the credential works
+// and counts as completed (budgetStop). Any other incomplete or failed event
+// still fails, including one that follows a budget stop.
+func verificationStreamFlags(payload []byte) (completed, incomplete, budgetStop bool) {
+	forEachStreamJSONObject(payload, func(data []byte) {
+		if verificationStoppedAtTokenLimit(data) {
+			completed, budgetStop = true, true
+			return
 		}
-		var obj struct {
+		comp, incomp := jsonObjectCompletionFlags(data)
+		completed = completed || comp
+		incomplete = incomplete || incomp
+	})
+	return completed, incomplete, budgetStop
+}
+
+// verificationStoppedAtTokenLimit reports whether one JSON response object or
+// event ended only because of max_output_tokens, with no error attached.
+func verificationStoppedAtTokenLimit(data []byte) bool {
+	var obj struct {
+		Error             any `json:"error"`
+		IncompleteDetails *struct {
+			Reason string `json:"reason"`
+		} `json:"incomplete_details"`
+		Response *struct {
 			Error             any `json:"error"`
 			IncompleteDetails *struct {
 				Reason string `json:"reason"`
 			} `json:"incomplete_details"`
-			Response *struct {
-				Error             any `json:"error"`
-				IncompleteDetails *struct {
-					Reason string `json:"reason"`
-				} `json:"incomplete_details"`
-			} `json:"response"`
-			Delta *struct {
-				StopReason string `json:"stop_reason"`
-			} `json:"delta"`
-		}
-		if json.Unmarshal(data, &obj) != nil || obj.Error != nil {
-			continue
-		}
-		switch {
-		case obj.Response != nil && obj.Response.Error == nil && obj.Response.IncompleteDetails != nil && obj.Response.IncompleteDetails.Reason == "max_output_tokens":
-			return true
-		case obj.IncompleteDetails != nil && obj.IncompleteDetails.Reason == "max_output_tokens":
-			return true
-		case obj.Delta != nil && obj.Delta.StopReason == "max_tokens":
-			return true
-		}
+		} `json:"response"`
 	}
-	return false
+	if json.Unmarshal(bytes.TrimSpace(data), &obj) != nil || obj.Error != nil {
+		return false
+	}
+	if obj.Response != nil {
+		return obj.Response.Error == nil && obj.Response.IncompleteDetails != nil && obj.Response.IncompleteDetails.Reason == "max_output_tokens"
+	}
+	return obj.IncompleteDetails != nil && obj.IncompleteDetails.Reason == "max_output_tokens"
 }

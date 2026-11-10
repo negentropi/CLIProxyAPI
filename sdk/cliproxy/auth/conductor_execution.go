@@ -2435,28 +2435,20 @@ func (m *Manager) VerifyInference(ctx context.Context, id, model string) (*Auth,
 
 	var sawCompleted bool
 	var sawIncomplete bool
-	var sawTokenLimit bool
 	var chunkErr error
 	if streamRes != nil && streamRes.Chunks != nil {
 		for chunk := range streamRes.Chunks {
 			if chunk.Err != nil && chunkErr == nil {
 				chunkErr = chunk.Err
 			}
-			if chunk.Incomplete {
+			comp, incomp, budgetStop := verificationStreamFlags(chunk.Payload)
+			// Codex flags the chunk carrying response.incomplete as Incomplete;
+			// a budget-only stop in that chunk is still a completed probe.
+			if chunk.Incomplete && !budgetStop {
 				sawIncomplete = true
 			}
-			if len(chunk.Payload) > 0 {
-				if verificationStoppedAtTokenLimit(chunk.Payload) {
-					sawTokenLimit = true
-				}
-				comp, incomp := streamPayloadCompletionFlags(chunk.Payload)
-				if comp {
-					sawCompleted = true
-				}
-				if incomp {
-					sawIncomplete = true
-				}
-			}
+			sawCompleted = sawCompleted || comp
+			sawIncomplete = sawIncomplete || incomp
 		}
 	}
 	if chunkErr != nil {
@@ -2482,7 +2474,7 @@ func (m *Manager) VerifyInference(ctx context.Context, id, model string) (*Auth,
 		updated, _ := m.GetByID(auth.ID)
 		return updated, chunkErr
 	}
-	if (!sawCompleted || sawIncomplete) && !sawTokenLimit {
+	if !sawCompleted || sawIncomplete {
 		incompleteErr := &Error{Code: "incomplete_response", Message: "verification stream ended without a completed response", HTTPStatus: http.StatusBadGateway}
 		updated, _ := m.GetByID(auth.ID)
 		return updated, incompleteErr
