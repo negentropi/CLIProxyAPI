@@ -50,7 +50,7 @@ type event struct {
 
 // entry is what the writer persists for one usage record.
 type entry struct {
-	usage event
+	usage *event
 	quota []QuotaObservation
 }
 
@@ -160,14 +160,26 @@ func (s *Store) HandleUsage(_ context.Context, record coreusage.Record) {
 	}
 	s.aggregate(ev)
 	changed := s.observe(observationsFromHeaders(ev.AuthID, ev.Provider, record.ResponseHeaders, now))
+	s.persist(entry{usage: &ev, quota: changed})
+}
+
+// record keeps quota readings that did not come with a usage record.
+func (s *Store) record(readings []QuotaObservation) {
+	if changed := s.observe(readings); len(changed) > 0 {
+		s.persist(entry{quota: changed})
+	}
+}
+
+// persist hands an entry to the writer without ever blocking the caller.
+func (s *Store) persist(e entry) {
 	if s.dir == "" {
 		return
 	}
 	select {
-	case s.events <- entry{usage: ev, quota: changed}:
+	case s.events <- e:
 	default:
 		if n := s.dropped.Add(1); n == 1 || n%1000 == 0 {
-			log.Warnf("insights: usage event buffer full; %d events kept in memory but not persisted", n)
+			log.Warnf("insights: history buffer full; %d entries kept in memory but not persisted", n)
 		}
 	}
 }
@@ -248,11 +260,14 @@ func observationsFromHeaders(authID, provider string, headers http.Header, now t
 			signals[lower] = values[len(values)-1]
 		}
 	}
-	quota := normalizeQuota(provider, coreauth.QuotaState{Signals: signals, ObservedAt: now})
+	return readingsOf(authID, provider, normalizeQuota(provider, coreauth.QuotaState{Signals: signals, ObservedAt: now}), now)
+}
+
+func readingsOf(authID, provider string, quota Quota, at time.Time) []QuotaObservation {
 	out := make([]QuotaObservation, 0, len(quota.Windows))
 	for _, w := range quota.Windows {
 		out = append(out, QuotaObservation{
-			T: now.UTC(), AuthID: authID, Provider: provider, Window: w.Name,
+			T: at.UTC(), AuthID: authID, Provider: provider, Window: w.Name,
 			WindowMinutes: w.WindowMinutes, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt,
 		})
 	}
@@ -273,7 +288,9 @@ func (s *Store) observe(readings []QuotaObservation) []QuotaObservation {
 		series := s.quota[key]
 		// Loading history can interleave with live readings, so insert in time order.
 		i := sort.Search(len(series), func(i int) bool { return series[i].T.After(o.T) })
-		if i > 0 && sameReading(series[i-1], o) {
+		// The auth snapshot and the usage record see the same response a few
+		// milliseconds apart, so a neighbour on either side counts as a repeat.
+		if (i > 0 && sameReading(series[i-1], o)) || (i < len(series) && sameReading(series[i], o) && series[i].T.Sub(o.T) < time.Minute) {
 			continue
 		}
 		series = append(series, QuotaObservation{})
@@ -351,7 +368,9 @@ func (s *Store) run() {
 	defer usage.close()
 	defer quota.close()
 	write := func(e entry) {
-		usage.write(e.usage.Time, e.usage)
+		if e.usage != nil {
+			usage.write(e.usage.Time, e.usage)
+		}
 		for _, o := range e.quota {
 			quota.write(o.T, o)
 		}

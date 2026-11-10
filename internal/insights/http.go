@@ -1,7 +1,12 @@
 package insights
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,7 +22,7 @@ import (
 var page []byte
 
 // Register creates the store for configFilePath, subscribes it to usage
-// records, and mounts GET /insights and GET /insights/api/summary.
+// records, and mounts the page, its read APIs, and the quota refresh action.
 // The caller closes the returned store on shutdown.
 func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *Store {
 	store := NewStore(DirFor(configFilePath))
@@ -28,11 +33,27 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *
 		}
 		return manager.List()
 	}
-	mount(r, store, list, time.Now)
+	// Refresh reuses the operator verification path: an isolated session and a
+	// minimal prompt pinned to one account. Its response headers update the
+	// auth's quota snapshot, which is recorded as a reading.
+	verify := func(ctx context.Context, authID string) error {
+		if manager == nil {
+			return errors.New("auth manager is not available")
+		}
+		updated, err := manager.VerifyInference(ctx, authID, "")
+		if updated != nil {
+			store.seedFromAuth([]*coreauth.Auth{updated})
+		}
+		if err != nil {
+			return errors.New(coreauth.SanitizeRenewalMessage(err.Error()))
+		}
+		return nil
+	}
+	mount(r, store, list, newRefresher(verify), time.Now)
 	return store
 }
 
-func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, now func() time.Time) {
+func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher *refresher, now func() time.Time) {
 	r.GET("/insights", localOnly, func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.Header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:")
@@ -42,6 +63,81 @@ func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, now func()
 		c.Header("Cache-Control", "no-store")
 		c.JSON(http.StatusOK, store.Summary(c.Query("range"), list(), now()))
 	})
+	r.GET("/insights/api/quota", localOnly, func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		auths := list()
+		store.seedFromAuth(auths)
+		c.JSON(http.StatusOK, store.QuotaView(parseQuotaQuery(c.Query), auths, refresher.state(), now()))
+	})
+	r.POST("/insights/api/refresh", localOnly, sameOriginJSON, func(c *gin.Context) {
+		var body struct {
+			AuthID   string `json:"authID"`
+			All      bool   `json:"all"`
+			Provider string `json:"provider"`
+		}
+		if err := json.NewDecoder(io.LimitReader(c.Request.Body, 4096)).Decode(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
+			return
+		}
+		auths := list()
+		if body.All {
+			var ids []string
+			for _, a := range auths {
+				provider := strings.ToLower(strings.TrimSpace(a.Provider))
+				if body.Provider != "" && provider != body.Provider {
+					continue
+				}
+				if coreauth.ProviderSupportsQuotaObservation(provider) && !isDisabled(a) {
+					ids = append(ids, a.ID)
+				}
+			}
+			if err := refresher.refreshAll(ids); err != nil {
+				c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+				return
+			}
+			c.JSON(http.StatusAccepted, gin.H{"queued": len(ids)})
+			return
+		}
+		var target *coreauth.Auth
+		for _, a := range auths {
+			if a.ID == body.AuthID {
+				target = a
+			}
+		}
+		switch {
+		case target == nil:
+			c.JSON(http.StatusNotFound, gin.H{"error": "account not found"})
+			return
+		case isDisabled(target):
+			c.JSON(http.StatusConflict, gin.H{"error": errRefreshDisabled.Error()})
+			return
+		}
+		if err := refresher.refresh(c.Request.Context(), target.ID); err != nil {
+			status := http.StatusBadGateway
+			if errors.Is(err, errRefreshBusy) {
+				status = http.StatusConflict
+			}
+			c.JSON(status, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+}
+
+func isDisabled(a *coreauth.Auth) bool {
+	return a.Disabled || a.Status == coreauth.StatusDisabled
+}
+
+// sameOriginJSON lets a state-changing request through only when the page
+// itself sent it: a cross-site form cannot send a JSON content type, and
+// browsers always attach Origin to a POST, which localOnly has matched to Host.
+func sameOriginJSON(c *gin.Context) {
+	mediaType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+	if err != nil || mediaType != "application/json" || c.GetHeader("Origin") == "" {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "refresh must come from the insights page"})
+		return
+	}
+	c.Next()
 }
 
 // localOnly rejects anything but a same-origin request from this machine.

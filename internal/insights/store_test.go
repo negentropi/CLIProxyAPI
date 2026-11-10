@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -223,16 +224,18 @@ func claudeQuotaRecord(authID string, at time.Time, fiveHour, weekly string) cor
 
 func TestStoreRecordsQuotaChangesAndReloads(t *testing.T) {
 	dir := t.TempDir()
-	clock := testNow
-	now := func() time.Time { return clock }
+	var clock atomic.Int64
+	clock.Store(testNow.UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()).UTC() }
+	tick := func() { clock.Add(int64(time.Minute)) }
 	first := newStore(dir, now)
 	ctx := context.Background()
-	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.10", "0.40"))
-	clock = clock.Add(time.Minute)
-	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.10", "0.40"))
-	clock = clock.Add(time.Minute)
-	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.12", "0.40"))
-	first.HandleUsage(ctx, claudeRecord("a", "claude-opus", clock, false))
+	first.HandleUsage(ctx, claudeQuotaRecord("a", now(), "0.10", "0.40"))
+	tick()
+	first.HandleUsage(ctx, claudeQuotaRecord("a", now(), "0.10", "0.40"))
+	tick()
+	first.HandleUsage(ctx, claudeQuotaRecord("a", now(), "0.12", "0.40"))
+	first.HandleUsage(ctx, claudeRecord("a", "claude-opus", now(), false))
 	first.Close()
 
 	raw, err := os.ReadFile(filepath.Join(dir, "quota-2026-11.jsonl"))

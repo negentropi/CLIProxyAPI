@@ -1,7 +1,9 @@
 package insights
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +23,7 @@ func TestLocalOnlyGuard(t *testing.T) {
 		ID: "claude-a.json", Provider: "claude",
 		Metadata: map[string]any{"email": "a@example.com", "access_token": "sk-ant-oat-secret", "refresh_token": "rt-secret"},
 	}}
-	mount(engine, store, func() []*coreauth.Auth { return auths }, fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
 
 	cases := []struct {
 		name    string
@@ -77,7 +79,7 @@ func TestSummaryEndpointShape(t *testing.T) {
 			"X-Codex-Primary-Used-Percent": "30", "X-Codex-Primary-Window-Minutes": "300",
 		}},
 	}}
-	mount(engine, store, func() []*coreauth.Auth { return auths }, fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
 
 	req := httptest.NewRequest(http.MethodGet, "/insights/api/summary?range=30d", nil)
 	req.RemoteAddr = "127.0.0.1:1"
@@ -110,5 +112,111 @@ func TestSummaryEndpointShape(t *testing.T) {
 	a := body.Accounts[0]
 	if len(a.Series) != 30 || len(a.Quota.Windows) != 1 || a.Quota.Windows[0].Name != "5h" || a.Quota.Windows[0].UsedPercent != 30 || a.Quota.ObservedAt == "" {
 		t.Errorf("account = %+v", a)
+	}
+}
+
+func TestRefreshEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := newStore("", fixedClock)
+	defer store.Close()
+	auths := []*coreauth.Auth{
+		{ID: "claude-a.json", Provider: "claude"},
+		{ID: "claude-off.json", Provider: "claude", Disabled: true},
+		{ID: "claude-broken.json", Provider: "claude"},
+	}
+	var verified []string
+	refresher := newRefresher(func(_ context.Context, id string) error {
+		verified = append(verified, id)
+		if id == "claude-broken.json" {
+			return errors.New("upstream returned 401")
+		}
+		return nil
+	})
+	engine := gin.New()
+	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, fixedClock)
+
+	post := func(body string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/insights/api/refresh", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:1"
+		req.Host = "127.0.0.1:8317"
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
+	page := map[string]string{"Content-Type": "application/json", "Origin": "http://127.0.0.1:8317"}
+	single := `{"authID":"claude-a.json"}`
+
+	for name, headers := range map[string]map[string]string{
+		"form post":    {"Content-Type": "application/x-www-form-urlencoded", "Origin": "http://127.0.0.1:8317"},
+		"no origin":    {"Content-Type": "application/json"},
+		"other origin": {"Content-Type": "application/json", "Origin": "https://evil.example"},
+	} {
+		if rec := post(single, headers); rec.Code != http.StatusForbidden {
+			t.Errorf("%s: status %d, want 403", name, rec.Code)
+		}
+	}
+	if len(verified) != 0 {
+		t.Fatalf("rejected requests reached upstream: %v", verified)
+	}
+
+	if rec := post(single, page); rec.Code != http.StatusOK {
+		t.Errorf("same-origin refresh: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := post(`{"authID":"claude-off.json"}`, page); rec.Code != http.StatusConflict {
+		t.Errorf("disabled account: %d, want 409", rec.Code)
+	}
+	rec := post(`{"authID":"claude-broken.json"}`, page)
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "401") {
+		t.Errorf("failed refresh: %d %s, want 502 with the reason", rec.Code, rec.Body.String())
+	}
+	if got := refresher.state().errors["claude-broken.json"]; got == "" {
+		t.Errorf("failed refresh not remembered for the table")
+	}
+	if strings.Join(verified, ",") != "claude-a.json,claude-broken.json" {
+		t.Errorf("verified = %v, want the enabled accounts only", verified)
+	}
+}
+
+func TestQuotaEndpointSeedsFromAuthSnapshot(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := newStore("", fixedClock)
+	defer store.Close()
+	auths := []*coreauth.Auth{
+		{ID: "codex-a.json", Provider: "codex", Quota: coreauth.QuotaState{ObservedAt: testNow.Add(-14 * time.Minute), Signals: map[string]string{
+			"X-Codex-Primary-Used-Percent": "30", "X-Codex-Primary-Window-Minutes": "10080", "X-Codex-Primary-Reset-At": "1794395717",
+		}}},
+		{ID: "codex-new.json", Provider: "codex"},
+		{ID: "claude-a.json", Provider: "claude"},
+	}
+	engine := gin.New()
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
+
+	req := httptest.NewRequest(http.MethodGet, "/insights/api/quota?provider=codex&burn=1h&usage=2", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	req.Host = "127.0.0.1:8317"
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+
+	var view QuotaView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+	if view.Provider != "codex" || view.Window != "weekly" || view.Burn != "1h" || view.Usage != "2" {
+		t.Fatalf("view = %s/%s burn %s usage %s", view.Provider, view.Window, view.Burn, view.Usage)
+	}
+	f := view.Forecast
+	if f.Capacity != 100 || f.Remaining != 70 || len(f.Unknown) != 1 || f.Unknown[0] != "codex-new.json" {
+		t.Errorf("forecast capacity %v remaining %v unknown %v", f.Capacity, f.Remaining, f.Unknown)
+	}
+	if len(view.Accounts) != 2 || len(view.Providers) != 2 {
+		t.Fatalf("accounts %d providers %v", len(view.Accounts), view.Providers)
+	}
+	for _, a := range view.Accounts {
+		if a.ID == "codex-a.json" && (!a.InPool || len(a.Windows) != 1 || a.Windows[0].UsedPercent != 30) {
+			t.Errorf("seeded account = %+v", a)
+		}
 	}
 }
