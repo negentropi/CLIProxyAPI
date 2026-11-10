@@ -186,3 +186,19 @@ func TestForecastWithoutObservations(t *testing.T) {
 		t.Errorf("empty forecast = %+v", f)
 	}
 }
+
+// Overlapping requests can finish out of order: the late one carries older,
+// lower usage. Used goes 50 -> 52 -> 51 (stale) -> 52, so 2% was drained, not 3%.
+func TestForecastStaleReadingIsNotCountedTwice(t *testing.T) {
+	reset := testNow.Add(3 * 24 * time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-5*time.Hour), 50, reset),
+		obs("a", testNow.Add(-4*time.Hour), 52, reset),
+		obs("a", testNow.Add(-3*time.Hour), 51, reset.Add(time.Second)),
+		obs("a", testNow.Add(-2*time.Hour), 52, reset),
+	}}
+	f := forecastAt([]AccountSeries{a}, 6*time.Hour, 1)
+	if want := 2.0 / 6; !near(f.BurnPerHour, want) {
+		t.Errorf("burn %v, want %v (2%% over 6h)", f.BurnPerHour, want)
+	}
+}

@@ -120,23 +120,47 @@ func newAccountModel(series AccountSeries, in ForecastInput) *accountModel {
 	return a
 }
 
-// recordedAt step-holds the last observation at or before t. An observation
-// whose reset has passed counts as a full window. Before the first observation
-// the first reading is held backwards, since nothing better is known.
-func (a *accountModel) recordedAt(t time.Time) float64 {
+// heldAt returns the observation step-held at t and whether its reset has
+// passed by t. Before the first observation the first reading is held
+// backwards, since nothing better is known.
+func (a *accountModel) heldAt(t time.Time) (QuotaObservation, bool) {
 	i := sort.Search(len(a.obs), func(i int) bool { return a.obs[i].T.After(t) }) - 1
 	if i < 0 {
-		return 100 - a.obs[0].UsedPercent
+		return a.obs[0], false
 	}
 	o := a.obs[i]
-	if o.ResetsAt != nil && !t.Before(*o.ResetsAt) {
+	return o, o.ResetsAt != nil && !t.Before(*o.ResetsAt)
+}
+
+// recordedAt is the remaining percent held at t. An observation whose reset
+// has passed counts as a full window.
+func (a *accountModel) recordedAt(t time.Time) float64 {
+	o, passed := a.heldAt(t)
+	if passed {
 		return 100
 	}
 	return 100 - o.UsedPercent
 }
 
-// drainOver sums the drops in remaining between from and to. Rises (resets)
-// are not negative burn, so they are skipped.
+// startsNewWindow reports whether going from prev to cur crossed a reset, so a
+// rise in remaining is a real refill. Without reset times it cannot tell and
+// trusts the rise.
+func startsNewWindow(prev QuotaObservation, prevPassed bool, cur QuotaObservation, curPassed bool) bool {
+	if curPassed && !prevPassed {
+		return true
+	}
+	if prev.ResetsAt == nil || cur.ResetsAt == nil {
+		return true
+	}
+	d := cur.ResetsAt.Sub(*prev.ResetsAt)
+	return d > resetTolerance || d < -resetTolerance
+}
+
+// drainOver sums the drops in remaining between from and to. A rise inside
+// the same window is a stale reading: overlapping requests can finish out of
+// order, and the late one carries older, lower usage. It is skipped and the
+// lowest remaining is held, so the next real drop is not counted twice. Only
+// a rise across a reset moves the baseline up.
 func (a *accountModel) drainOver(from, to time.Time) float64 {
 	times := []time.Time{from}
 	// Only the reading held at from and the ones after it can matter.
@@ -156,12 +180,17 @@ func (a *accountModel) drainOver(from, to time.Time) float64 {
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
 	drained := 0.0
 	prev := a.recordedAt(from)
+	prevObs, prevPassed := a.heldAt(from)
 	for _, t := range times[1:] {
 		cur := a.recordedAt(t)
-		if cur < prev {
+		curObs, curPassed := a.heldAt(t)
+		switch {
+		case cur < prev:
 			drained += prev - cur
+		case cur > prev && !startsNewWindow(prevObs, prevPassed, curObs, curPassed):
+			continue
 		}
-		prev = cur
+		prev, prevObs, prevPassed = cur, curObs, curPassed
 	}
 	return drained
 }
