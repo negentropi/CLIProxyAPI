@@ -8,25 +8,35 @@ have left and when it runs out. **Usage** shows how much each account is used.
 
 Each provider gets a pool. The pool adds up one limit window across its accounts:
 six Claude accounts with 70% of their weekly limit left show "420% of 600%".
-Pick the window (5h, weekly, or a model-specific weekly limit) on the pool card.
+Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool card.
 
-- **Chart.** The solid line is the recorded pool. The dashed line is the projection.
-  "+N%" marks a reset, where an account returns to 100%. Switch to Drain rate to plot
-  how fast the pool drains in percent per hour instead.
-- **Pool empty.** The first time every account would sit at 0% at once.
-- **First account empty.** The first account to reach 0%, and when.
+- **Chart.** A 7-day pool shows 14 days with now 3 days in; a 5-hour pool shows 2 days
+  with now a quarter of the way in. Use ‹ Today › above the first pool to page by a
+  whole span. The solid line is the recorded pool and the dashed line the projection,
+  both in the provider's color. "+N%" marks each reset, where an account returns to 100%;
+  hover or focus a label to see when, how much, and which accounts. The hatched area
+  before "Recording since …" has no readings. Switch to Drain rate to plot how fast the
+  pool drains in percent per hour instead.
+- **Pool empty.** The first time every account would sit at 0% at once, or "Not by" the
+  end of the 14-day forecast.
+- **First empty.** The first account to reach 0%, and when (hover for which one).
 - **Next reset.** The next reset and how much it adds to the pool.
-- **Burn.** How fast the pool drained over the burn window (1h, 3h, or 6h).
+- **Burn.** How fast the pool drained over the burn window (1h, 3h, or 6h). It reads
+  "Not enough history" until the readings cover that window.
 
 The projection drains each account at its own burn rate, times the Future usage setting
 (half, same as now, or double). An account stops at 0% and refills at each reset. The
-stats look 14 days ahead.
+stats look 14 days ahead. Until a burn is measured the projection assumes no further
+usage, and the legend says so.
 
-The table lists every account with the percent left in each window, when it resets,
-its burn rate, and its runway (time until it reaches 0% in the selected window).
-Clear an account's checkbox to leave it out of the pool. Disabled accounts are never
-in the pool. An account with no reading for the window is listed under the chart and
-is not counted, because its quota is unknown.
+The table lists every account with the percent left in each window (the pool's window
+first), when it resets, and its runway: time until it reaches 0% in the pool's window,
+its next reset, and its burn. An account is named by the `label` in its auth file when
+you set one, else by its email. Errors show a short reason ("Login expired — re-login");
+hover it for the raw message. Disabled accounts are folded into one row at the end and
+are never in the pool. Hover a row and clear its checkbox to leave it out of the pool.
+Collapse hides a provider's table. An account with no reading for the window is listed
+under the chart and is not counted, because its quota is unknown.
 
 ### Readings and their limits
 
@@ -43,7 +53,8 @@ no burn can be measured yet.
 Refresh quota sends one minimal request through the selected account (the same
 verification the management API runs: an isolated session and a tiny prompt) and
 records the quota headers from its response. This uses a very small amount of that
-account's quota. Refresh all does this for each enabled account, one at a time.
+account's quota. Refresh all, at the top of the page, does this for each enabled account
+of every provider on screen, one at a time per provider.
 A failed refresh shows its reason on the account row.
 
 ## Usage tab
@@ -54,7 +65,7 @@ A failed refresh shows its reason on the account row.
 
 ## Privacy controls
 
-Emails are masked by default (`fe•••@s•••.dev`). Select Show emails to see them.
+Emails are masked by default (`fe•••1@s•••.dev`). Select Show emails to see them.
 The page remembers this choice, the theme (Auto, Light, Dark), and the other controls
 in the browser's local storage.
 
