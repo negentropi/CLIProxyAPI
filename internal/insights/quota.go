@@ -143,8 +143,14 @@ func codexWindows(signals map[string]string, observedAt time.Time) ([]QuotaWindo
 		if minutes, okMinutes := strconv.Atoi(signals[prefix+"window-minutes"]); okMinutes == nil && minutes > 0 {
 			window.WindowMinutes = minutes
 		}
-		if reset, okReset := parseEpoch(signals[prefix+"reset-at"]); okReset {
-			window.ResetsAt = &reset
+		resetAt, hasResetAt := parseEpoch(signals[prefix+"reset-at"])
+		// Codex fills an unused slot with 0%, 0 minutes, and reset-after 0.
+		// Same rule as the official client: such a slot is not a window.
+		if used == 0 && window.WindowMinutes == 0 && !hasResetAt {
+			continue
+		}
+		if hasResetAt {
+			window.ResetsAt = &resetAt
 		} else if seconds, okSeconds := parseFloat(signals[prefix+"reset-after-seconds"]); okSeconds && !observedAt.IsZero() {
 			reset := observedAt.Add(time.Duration(seconds * float64(time.Second)))
 			window.ResetsAt = &reset

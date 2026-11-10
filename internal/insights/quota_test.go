@@ -109,3 +109,26 @@ func windowNames(windows []QuotaWindow) []string {
 	}
 	return out
 }
+
+// Codex Pro now reports the weekly limit in the primary slot and sends an
+// empty secondary slot (0%, 0 minutes, reset-after 0). The official client
+// drops such a slot, and so must we, or the page shows a phantom "secondary 0%".
+func TestNormalizeQuotaCodexDropsEmptySlot(t *testing.T) {
+	observed := time.Date(2026, 11, 9, 18, 54, 14, 0, time.UTC)
+	quota := normalizeQuota("codex", coreauth.QuotaState{
+		ObservedAt: observed,
+		Signals: map[string]string{
+			"X-Codex-Plan-Type":                     "pro",
+			"X-Codex-Primary-Used-Percent":          "2",
+			"X-Codex-Primary-Window-Minutes":        "10080",
+			"X-Codex-Primary-Reset-After-Seconds":   "145263",
+			"X-Codex-Primary-Reset-At":              "1794395717",
+			"X-Codex-Secondary-Used-Percent":        "0",
+			"X-Codex-Secondary-Window-Minutes":      "0",
+			"X-Codex-Secondary-Reset-After-Seconds": "0",
+		},
+	})
+	if names := windowNames(quota.Windows); len(names) != 1 || names[0] != "weekly" {
+		t.Fatalf("windows = %+v, want only weekly", quota.Windows)
+	}
+}
