@@ -1,0 +1,449 @@
+package insights
+
+import (
+	"math"
+	"sort"
+	"time"
+)
+
+// QuotaObservation is one persisted reading of one account's limit window.
+// Readings are appended only when the used percent or the reset time changes.
+type QuotaObservation struct {
+	T             time.Time  `json:"t"`
+	AuthID        string     `json:"authID"`
+	Provider      string     `json:"provider"`
+	Window        string     `json:"window"`
+	WindowMinutes int        `json:"windowMinutes,omitempty"`
+	UsedPercent   float64    `json:"usedPercent"`
+	ResetsAt      *time.Time `json:"resetsAt,omitempty"`
+}
+
+// AccountSeries is one account's ascending observations of a single window kind.
+type AccountSeries struct {
+	ID           string
+	Observations []QuotaObservation
+}
+
+// ForecastInput selects what the pool forecast covers. From and To bound the
+// sampled chart; Horizon bounds the stats (empty times, next reset).
+type ForecastInput struct {
+	Now        time.Time
+	From, To   time.Time
+	Burn       time.Duration
+	Horizon    time.Duration
+	Multiplier float64
+	Accounts   []AccountSeries
+}
+
+// PoolPoint is the pool at one instant: remaining percent and drain in percent per hour.
+type PoolPoint struct {
+	T         time.Time `json:"t"`
+	Remaining float64   `json:"remaining"`
+	Drain     float64   `json:"drain"`
+}
+
+// ResetEvent is one or more accounts returning to 100% at the same moment.
+type ResetEvent struct {
+	T         time.Time `json:"t"`
+	Delta     float64   `json:"delta"`
+	Accounts  []string  `json:"accounts"`
+	Projected bool      `json:"projected"`
+}
+
+// AccountForecast is one pool member's state at now.
+type AccountForecast struct {
+	ID          string     `json:"id"`
+	Remaining   float64    `json:"remaining"`
+	BurnPerHour float64    `json:"burnPerHour"`
+	EmptyAt     *time.Time `json:"emptyAt,omitempty"`
+	NextReset   *time.Time `json:"nextReset,omitempty"`
+	ObservedAt  time.Time  `json:"observedAt"`
+}
+
+// PoolForecast is the recorded and projected remaining capacity of a pool of
+// accounts that share one window kind.
+type PoolForecast struct {
+	Capacity       float64           `json:"capacity"`
+	Remaining      float64           `json:"remaining"`
+	BurnPerHour    float64           `json:"burnPerHour"`
+	Recorded       []PoolPoint       `json:"recorded"`
+	Projected      []PoolPoint       `json:"projected"`
+	Resets         []ResetEvent      `json:"resets"`
+	PoolEmptyAt    *time.Time        `json:"poolEmptyAt,omitempty"`
+	FirstEmptyAt   *time.Time        `json:"firstEmptyAt,omitempty"`
+	FirstEmptyID   string            `json:"firstEmptyID,omitempty"`
+	NextReset      *ResetEvent       `json:"nextReset,omitempty"`
+	HistoryStart   *time.Time        `json:"historyStart,omitempty"`
+	Observations   int               `json:"observations"`
+	Accounts       []AccountForecast `json:"accounts"`
+	Unknown        []string          `json:"unknown"`
+	HorizonSeconds int64             `json:"horizonSeconds"`
+}
+
+const (
+	chartSamples = 240
+	// Readings of the same reset taken a little apart (Codex derives some
+	// resets from a relative "seconds left") are the same reset.
+	resetTolerance = 2 * time.Minute
+)
+
+// accountModel answers "how much is left at t" for one account. Before now it
+// step-holds the observations; from now on it drains at rate and refills to
+// 100 at every reset.
+type accountModel struct {
+	id     string
+	obs    []QuotaObservation
+	period time.Duration
+	now    time.Time
+	rate   float64 // projected percent per hour, multiplier applied
+	burn   float64 // measured percent per hour
+	r0     float64
+	reset  time.Time // first reset after now; zero when unknown
+}
+
+func newAccountModel(series AccountSeries, in ForecastInput) *accountModel {
+	a := &accountModel{id: series.ID, obs: series.Observations, now: in.Now}
+	last := a.obs[len(a.obs)-1]
+	a.period = time.Duration(last.WindowMinutes) * time.Minute
+	a.burn = a.drainOver(in.Now.Add(-in.Burn), in.Now) / in.Burn.Hours()
+	a.rate = a.burn * in.Multiplier
+	a.r0 = a.recordedAt(in.Now)
+	if last.ResetsAt != nil {
+		a.reset = *last.ResetsAt
+		for !a.reset.After(in.Now) && a.period > 0 {
+			a.reset = a.reset.Add(a.period)
+		}
+		if !a.reset.After(in.Now) {
+			a.reset = time.Time{}
+		}
+	}
+	return a
+}
+
+// recordedAt step-holds the last observation at or before t. An observation
+// whose reset has passed counts as a full window. Before the first observation
+// the first reading is held backwards, since nothing better is known.
+func (a *accountModel) recordedAt(t time.Time) float64 {
+	i := sort.Search(len(a.obs), func(i int) bool { return a.obs[i].T.After(t) }) - 1
+	if i < 0 {
+		return 100 - a.obs[0].UsedPercent
+	}
+	o := a.obs[i]
+	if o.ResetsAt != nil && !t.Before(*o.ResetsAt) {
+		return 100
+	}
+	return 100 - o.UsedPercent
+}
+
+// drainOver sums the drops in remaining between from and to. Rises (resets)
+// are not negative burn, so they are skipped.
+func (a *accountModel) drainOver(from, to time.Time) float64 {
+	times := []time.Time{from}
+	// Only the reading held at from and the ones after it can matter.
+	first := max(0, sort.Search(len(a.obs), func(i int) bool { return a.obs[i].T.After(from) })-1)
+	for _, o := range a.obs[first:] {
+		if o.T.After(to) {
+			break
+		}
+		if o.T.After(from) && !o.T.After(to) {
+			times = append(times, o.T)
+		}
+		if o.ResetsAt != nil && o.ResetsAt.After(from) && !o.ResetsAt.After(to) {
+			times = append(times, *o.ResetsAt)
+		}
+	}
+	times = append(times, to)
+	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	drained := 0.0
+	prev := a.recordedAt(from)
+	for _, t := range times[1:] {
+		cur := a.recordedAt(t)
+		if cur < prev {
+			drained += prev - cur
+		}
+		prev = cur
+	}
+	return drained
+}
+
+// segments walks the projection from now: each segment starts full (or at r0
+// for the first) and ends at the next reset or at end.
+func (a *accountModel) segments(end time.Time, visit func(start, stop time.Time, startRemaining float64) bool) {
+	start, remaining, reset := a.now, a.r0, a.reset
+	for start.Before(end) {
+		stop := end
+		if !reset.IsZero() && reset.Before(end) {
+			stop = reset
+		}
+		if !visit(start, stop, remaining) || stop.Equal(end) {
+			return
+		}
+		start, remaining = reset, 100
+		if a.period > 0 {
+			reset = reset.Add(a.period)
+		} else {
+			reset = time.Time{}
+		}
+	}
+}
+
+func (a *accountModel) projectedAt(t time.Time) float64 {
+	value := a.r0
+	a.segments(t.Add(time.Nanosecond), func(start, _ time.Time, startRemaining float64) bool {
+		if start.After(t) {
+			return false
+		}
+		value = math.Max(0, startRemaining-a.rate*t.Sub(start).Hours())
+		return true
+	})
+	return value
+}
+
+type interval struct{ from, to time.Time }
+
+// emptyIntervals lists when the projection sits at 0 before end.
+func (a *accountModel) emptyIntervals(end time.Time) []interval {
+	var out []interval
+	a.segments(end, func(start, stop time.Time, startRemaining float64) bool {
+		switch {
+		case startRemaining <= 0:
+			out = append(out, interval{start, stop})
+		case a.rate > 0:
+			zero := start.Add(time.Duration(startRemaining / a.rate * float64(time.Hour)))
+			if zero.Before(stop) {
+				out = append(out, interval{zero, stop})
+			}
+		}
+		return true
+	})
+	return out
+}
+
+type accountReset struct {
+	t     time.Time
+	delta float64
+	id    string
+	proj  bool
+}
+
+func (a *accountModel) resets(from, to time.Time) []accountReset {
+	var out []accountReset
+	var last time.Time
+	for _, o := range a.obs {
+		if o.ResetsAt == nil {
+			continue
+		}
+		r := *o.ResetsAt
+		if r.Before(from) || r.After(to) || r.After(a.now) || !r.After(o.T) || absDuration(r.Sub(last)) < resetTolerance {
+			continue
+		}
+		last = r
+		out = append(out, accountReset{t: r, delta: 100 - a.recordedAt(r.Add(-time.Nanosecond)), id: a.id})
+	}
+	a.segments(to, func(start, stop time.Time, _ float64) bool {
+		if stop.Equal(to) || stop.Before(from) {
+			return true
+		}
+		before := a.projectedAt(stop.Add(-time.Nanosecond))
+		out = append(out, accountReset{t: stop, delta: 100 - before, id: a.id, proj: true})
+		return true
+	})
+	return out
+}
+
+// Forecast models the pool of accounts that share one window kind. Accounts
+// without observations are listed as unknown and left out of the pool.
+func Forecast(in ForecastInput) PoolForecast {
+	out := PoolForecast{
+		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Resets: []ResetEvent{},
+		Accounts: []AccountForecast{}, Unknown: []string{},
+		HorizonSeconds: int64(in.Horizon.Seconds()),
+	}
+	if in.Burn <= 0 {
+		in.Burn = 3 * time.Hour
+	}
+	var models []*accountModel
+	for _, series := range in.Accounts {
+		if len(series.Observations) == 0 {
+			out.Unknown = append(out.Unknown, series.ID)
+			continue
+		}
+		m := newAccountModel(series, in)
+		models = append(models, m)
+		first := series.Observations[0].T
+		if out.HistoryStart == nil || first.Before(*out.HistoryStart) {
+			out.HistoryStart = &first
+		}
+		out.Observations += len(series.Observations)
+	}
+	if len(models) == 0 {
+		return out
+	}
+
+	horizonEnd := in.Now.Add(in.Horizon)
+	out.Capacity = 100 * float64(len(models))
+	for _, m := range models {
+		out.Remaining += m.r0
+		out.BurnPerHour += m.burn
+		af := AccountForecast{ID: m.id, Remaining: m.r0, BurnPerHour: m.burn, ObservedAt: m.obs[len(m.obs)-1].T}
+		if !m.reset.IsZero() {
+			r := m.reset
+			af.NextReset = &r
+		}
+		if empty := m.emptyIntervals(horizonEnd); len(empty) > 0 {
+			t := empty[0].from
+			af.EmptyAt = &t
+			if out.FirstEmptyAt == nil || t.Before(*out.FirstEmptyAt) {
+				out.FirstEmptyAt, out.FirstEmptyID = &t, m.id
+			}
+		}
+		out.Accounts = append(out.Accounts, af)
+	}
+	out.PoolEmptyAt = poolEmptyAt(models, horizonEnd)
+
+	for _, e := range mergeResets(models, in.Now, horizonEnd) {
+		if e.Projected && out.NextReset == nil {
+			next := e
+			out.NextReset = &next
+		}
+	}
+	if resets := mergeResets(models, in.From, in.To); resets != nil {
+		out.Resets = resets
+	}
+
+	for _, t := range sampleTimes(in, out.Resets, out.HistoryStart) {
+		p := PoolPoint{T: t}
+		if t.After(in.Now) {
+			for _, m := range models {
+				v := m.projectedAt(t)
+				p.Remaining += v
+				if v > 0 {
+					p.Drain += m.rate
+				}
+			}
+			out.Projected = append(out.Projected, p)
+			continue
+		}
+		for _, m := range models {
+			p.Remaining += m.recordedAt(t)
+			p.Drain += m.drainOver(t.Add(-in.Burn), t) / in.Burn.Hours()
+		}
+		out.Recorded = append(out.Recorded, p)
+		if t.Equal(in.Now) {
+			proj := p
+			proj.Drain = 0
+			for _, m := range models {
+				if m.r0 > 0 {
+					proj.Drain += m.rate
+				}
+			}
+			out.Projected = append(out.Projected, proj)
+		}
+	}
+	return out
+}
+
+// poolEmptyAt is the first moment every account sits at 0 at once.
+func poolEmptyAt(models []*accountModel, end time.Time) *time.Time {
+	all := make([][]interval, len(models))
+	var candidates []time.Time
+	for i, m := range models {
+		all[i] = m.emptyIntervals(end)
+		if len(all[i]) == 0 {
+			return nil
+		}
+		for _, iv := range all[i] {
+			candidates = append(candidates, iv.from)
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Before(candidates[j]) })
+	for _, t := range candidates {
+		inAll := true
+		for _, ivs := range all {
+			if !containsTime(ivs, t) {
+				inAll = false
+				break
+			}
+		}
+		if inAll {
+			return &t
+		}
+	}
+	return nil
+}
+
+func containsTime(ivs []interval, t time.Time) bool {
+	for _, iv := range ivs {
+		if !t.Before(iv.from) && t.Before(iv.to) {
+			return true
+		}
+	}
+	return false
+}
+
+// mergeResets groups per-account resets that land together, so aligned
+// weekly resets read as one "+N%" jump on the pool.
+func mergeResets(models []*accountModel, from, to time.Time) []ResetEvent {
+	var all []accountReset
+	for _, m := range models {
+		all = append(all, m.resets(from, to)...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].t.Before(all[j].t) })
+	var out []ResetEvent
+	for _, r := range all {
+		if r.delta < 0.5 {
+			continue
+		}
+		if n := len(out); n > 0 && r.t.Sub(out[n-1].T) < resetTolerance && out[n-1].Projected == r.proj {
+			out[n-1].Delta += r.delta
+			out[n-1].Accounts = append(out[n-1].Accounts, r.id)
+			continue
+		}
+		out = append(out, ResetEvent{T: r.t, Delta: r.delta, Accounts: []string{r.id}, Projected: r.proj})
+	}
+	return out
+}
+
+// sampleTimes is an even grid over the view plus now and both sides of every
+// reset, so jumps draw as vertical steps instead of ramps.
+func sampleTimes(in ForecastInput, resets []ResetEvent, historyStart *time.Time) []time.Time {
+	from := in.From
+	if historyStart != nil && historyStart.After(from) {
+		from = *historyStart
+	}
+	if !in.To.After(from) {
+		return nil
+	}
+	step := in.To.Sub(from) / chartSamples
+	if step < time.Minute {
+		step = time.Minute
+	}
+	var times []time.Time
+	for t := from; !t.After(in.To); t = t.Add(step) {
+		times = append(times, t)
+	}
+	times = append(times, in.To)
+	if !in.Now.Before(from) && !in.Now.After(in.To) {
+		times = append(times, in.Now)
+	}
+	for _, r := range resets {
+		if r.T.After(from) {
+			times = append(times, r.T.Add(-time.Second), r.T)
+		}
+	}
+	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+	out := times[:0]
+	for i, t := range times {
+		if i == 0 || !t.Equal(times[i-1]) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
+}

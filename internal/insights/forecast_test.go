@@ -1,0 +1,188 @@
+package insights
+
+import (
+	"math"
+	"testing"
+	"time"
+)
+
+const week = 7 * 24 * 60
+
+func obs(id string, at time.Time, used float64, resetsAt time.Time) QuotaObservation {
+	return QuotaObservation{T: at, AuthID: id, Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: used, ResetsAt: &resetsAt}
+}
+
+func hours(n float64) time.Duration { return time.Duration(n * float64(time.Hour)) }
+
+func forecastAt(accounts []AccountSeries, burn time.Duration, multiplier float64) PoolForecast {
+	return Forecast(ForecastInput{
+		Now: testNow, From: testNow.Add(-24 * time.Hour), To: testNow.Add(24 * time.Hour),
+		Burn: burn, Horizon: 14 * 24 * time.Hour, Multiplier: multiplier, Accounts: accounts,
+	})
+}
+
+func near(a, b float64) bool { return math.Abs(a-b) < 0.01 }
+
+func sameTime(t *time.Time, want time.Time) bool {
+	return t != nil && absDuration(t.Sub(want)) < time.Second
+}
+
+func valueAt(points []PoolPoint, at time.Time) (float64, bool) {
+	for _, p := range points {
+		if p.T.Equal(at) {
+			return p.Remaining, true
+		}
+	}
+	return 0, false
+}
+
+func TestForecastDrainsAndRefillsAtReset(t *testing.T) {
+	reset := testNow.Add(2 * time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-3*time.Hour), 40, reset),
+		obs("a", testNow, 46, reset),
+	}}
+	f := forecastAt([]AccountSeries{a}, 3*time.Hour, 1)
+
+	if f.Capacity != 100 || !near(f.Remaining, 54) || !near(f.BurnPerHour, 2) {
+		t.Fatalf("capacity %v remaining %v burn %v, want 100, 54, 2%%/h", f.Capacity, f.Remaining, f.BurnPerHour)
+	}
+	if v, ok := valueAt(f.Projected, reset); !ok || !near(v, 100) {
+		t.Errorf("projected at reset = %v (%v), want refilled to 100", v, ok)
+	}
+	if v, ok := valueAt(f.Projected, reset.Add(-time.Second)); !ok || !near(v, 50) {
+		t.Errorf("projected just before reset = %v, want 54 - 2*2h = 50", v)
+	}
+	if f.NextReset == nil || !f.NextReset.T.Equal(reset) || !near(f.NextReset.Delta, 50) {
+		t.Errorf("next reset = %+v, want +50%% at %v", f.NextReset, reset)
+	}
+	// After the reset it drains 100% at 2%/h: empty 50h later, well before the next weekly reset.
+	if !sameTime(f.PoolEmptyAt, reset.Add(50*time.Hour)) || f.FirstEmptyID != "a" {
+		t.Errorf("pool empty at %v first %q, want %v", f.PoolEmptyAt, f.FirstEmptyID, reset.Add(50*time.Hour))
+	}
+	if last := f.Recorded[len(f.Recorded)-1]; !last.T.Equal(testNow) || !near(last.Remaining, 54) {
+		t.Errorf("recorded ends at %+v, want now at 54", last)
+	}
+	if first := f.Projected[0]; !first.T.Equal(testNow) || !near(first.Drain, 2) {
+		t.Errorf("projection starts at %+v, want now draining 2%%/h", first)
+	}
+}
+
+func TestForecastMultiplierScalesProjectionOnly(t *testing.T) {
+	reset := testNow.Add(100 * time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-3*time.Hour), 40, reset),
+		obs("a", testNow, 46, reset),
+	}}
+	for _, tc := range []struct {
+		multiplier float64
+		emptyIn    time.Duration
+	}{{1, 27 * time.Hour}, {2, hours(13.5)}, {0.5, 54 * time.Hour}} {
+		f := forecastAt([]AccountSeries{a}, 3*time.Hour, tc.multiplier)
+		if !near(f.BurnPerHour, 2) {
+			t.Errorf("x%v: measured burn = %v, want 2 regardless of multiplier", tc.multiplier, f.BurnPerHour)
+		}
+		if !sameTime(f.Accounts[0].EmptyAt, testNow.Add(tc.emptyIn)) {
+			t.Errorf("x%v: empty at %v, want now+%v", tc.multiplier, f.Accounts[0].EmptyAt, tc.emptyIn)
+		}
+	}
+}
+
+func TestForecastPoolEmptyNeedsEveryAccountEmptyAtOnce(t *testing.T) {
+	aReset := testNow.Add(12 * time.Hour)
+	bReset := testNow.Add(6 * 24 * time.Hour)
+	accounts := []AccountSeries{
+		{ID: "a", Observations: []QuotaObservation{obs("a", testNow.Add(-3*time.Hour), 74, aReset), obs("a", testNow, 80, aReset)}},
+		{ID: "b", Observations: []QuotaObservation{obs("b", testNow.Add(-3*time.Hour), 54, bReset), obs("b", testNow, 60, bReset)}},
+	}
+	f := forecastAt(accounts, 3*time.Hour, 1)
+
+	// a: 20% at 2%/h empties at +10h, refills at +12h, empties again at +62h.
+	// b: 40% at 2%/h empties at +20h and stays empty until +6d.
+	if !sameTime(f.FirstEmptyAt, testNow.Add(10*time.Hour)) || f.FirstEmptyID != "a" {
+		t.Errorf("first empty = %v %q, want a at +10h", f.FirstEmptyAt, f.FirstEmptyID)
+	}
+	if !sameTime(f.PoolEmptyAt, testNow.Add(62*time.Hour)) {
+		t.Errorf("pool empty = %v, want +62h when a's second drain meets b", f.PoolEmptyAt)
+	}
+}
+
+func TestForecastIdleAndUnknownAccounts(t *testing.T) {
+	reset := testNow.Add(48 * time.Hour)
+	accounts := []AccountSeries{
+		{ID: "busy", Observations: []QuotaObservation{obs("busy", testNow.Add(-time.Hour), 10, reset), obs("busy", testNow.Add(-10*time.Minute), 13, reset)}},
+		{ID: "idle", Observations: []QuotaObservation{obs("idle", testNow.Add(-20*time.Hour), 30, reset)}},
+		{ID: "never-seen"},
+	}
+	f := forecastAt(accounts, time.Hour, 1)
+
+	if f.Capacity != 200 || !near(f.Remaining, 87+70) {
+		t.Errorf("capacity %v remaining %v, want the two observed accounts only (200, 157)", f.Capacity, f.Remaining)
+	}
+	if len(f.Unknown) != 1 || f.Unknown[0] != "never-seen" {
+		t.Errorf("unknown = %v", f.Unknown)
+	}
+	for _, a := range f.Accounts {
+		if a.ID == "idle" && (a.BurnPerHour != 0 || a.EmptyAt != nil) {
+			t.Errorf("idle account = %+v, want no burn and no empty time", a)
+		}
+	}
+	if f.PoolEmptyAt != nil {
+		t.Errorf("pool empty = %v, want none while the idle account holds 70%%", f.PoolEmptyAt)
+	}
+}
+
+func TestForecastRecordedResetIsNotBurn(t *testing.T) {
+	oldReset := testNow.Add(-5 * time.Hour)
+	newReset := testNow.Add(5 * 24 * time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-10*time.Hour), 90, oldReset),
+		obs("a", testNow.Add(-time.Hour), 3, newReset),
+	}}
+	f := forecastAt([]AccountSeries{a}, 6*time.Hour, 1)
+
+	// 10% left, refilled to 100 at -5h (not burn), then 3% used: 3% over 6h.
+	if !near(f.BurnPerHour, 0.5) || !near(f.Remaining, 97) {
+		t.Errorf("burn %v remaining %v, want 0.5%%/h and 97", f.BurnPerHour, f.Remaining)
+	}
+	if len(f.Resets) != 1 || f.Resets[0].Projected || !f.Resets[0].T.Equal(oldReset) || !near(f.Resets[0].Delta, 90) {
+		t.Fatalf("resets = %+v, want one recorded +90%% at -5h", f.Resets)
+	}
+	if v, ok := valueAt(f.Recorded, oldReset); !ok || !near(v, 100) {
+		t.Errorf("recorded at reset = %v, want 100 before the next reading arrives", v)
+	}
+}
+
+func TestForecastRollsStaleResetForward(t *testing.T) {
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-8*24*time.Hour), 50, testNow.Add(-24*time.Hour)),
+	}}
+	f := forecastAt([]AccountSeries{a}, 3*time.Hour, 1)
+
+	if !near(f.Remaining, 100) {
+		t.Errorf("remaining = %v, want 100 after an unobserved reset", f.Remaining)
+	}
+	if want := testNow.Add(6 * 24 * time.Hour); !sameTime(f.Accounts[0].NextReset, want) {
+		t.Errorf("next reset = %v, want one period after the stale one (%v)", f.Accounts[0].NextReset, want)
+	}
+}
+
+func TestForecastMergesAlignedResets(t *testing.T) {
+	reset := testNow.Add(3 * time.Hour)
+	accounts := []AccountSeries{
+		{ID: "a", Observations: []QuotaObservation{obs("a", testNow, 30, reset)}},
+		{ID: "b", Observations: []QuotaObservation{obs("b", testNow, 47, reset.Add(30*time.Second))}},
+	}
+	f := forecastAt(accounts, 3*time.Hour, 1)
+
+	if f.NextReset == nil || !near(f.NextReset.Delta, 77) || len(f.NextReset.Accounts) != 2 {
+		t.Fatalf("next reset = %+v, want one +77%% jump for both accounts", f.NextReset)
+	}
+}
+
+func TestForecastWithoutObservations(t *testing.T) {
+	f := forecastAt([]AccountSeries{{ID: "a"}}, 3*time.Hour, 1)
+	if f.Capacity != 0 || len(f.Recorded) != 0 || len(f.Projected) != 0 || len(f.Unknown) != 1 {
+		t.Errorf("empty forecast = %+v", f)
+	}
+}
