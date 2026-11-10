@@ -40,14 +40,15 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *
 		if manager == nil {
 			return errors.New("auth manager is not available")
 		}
+		start := time.Now()
 		updated, err := manager.VerifyInference(ctx, authID, "")
+		if current, ok := manager.GetByID(authID); ok {
+			updated = current
+		}
 		if updated != nil {
 			store.seedFromAuth([]*coreauth.Auth{updated})
 		}
-		if err != nil {
-			return errors.New(coreauth.SanitizeRenewalMessage(err.Error()))
-		}
-		return nil
+		return refreshOutcome(start, updated, err)
 	}
 	mount(r, store, list, newRefresher(verify), time.Now)
 	return store
