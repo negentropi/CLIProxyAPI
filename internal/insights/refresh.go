@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 
-	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -96,17 +94,4 @@ func (r *refresher) refreshAll(authIDs []string) error {
 		}
 	}()
 	return nil
-}
-
-// refreshOutcome judges a refresh by its purpose: a fresh quota reading.
-// Claude's 1-token verification stream can end "incomplete" after the quota
-// headers already arrived, so a reading observed since start wins over err.
-func refreshOutcome(start time.Time, auth *coreauth.Auth, err error) error {
-	if err == nil {
-		return nil
-	}
-	if auth != nil && !auth.Quota.ObservedAt.Before(start) {
-		return nil
-	}
-	return errors.New(coreauth.SanitizeRenewalMessage(err.Error()))
 }
