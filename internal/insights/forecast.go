@@ -145,18 +145,17 @@ func (a *accountModel) recordedAt(t time.Time) float64 {
 // startsNewWindow reports whether going from prev to cur crossed a reset, so a
 // rise in remaining is a real refill. A reading from an older window (a
 // request that straddled the reset and finished late) is stale even though its
-// reset has passed. Without reset times it cannot tell and trusts the rise.
+// reset has passed. Without reset times on both readings a rise is not trusted:
+// an unseen refill then undercounts burn until usage passes the held low,
+// which beats counting every out-of-order dip twice.
 func startsNewWindow(prev QuotaObservation, prevPassed bool, cur QuotaObservation, curPassed bool) bool {
-	if prev.ResetsAt != nil && cur.ResetsAt != nil && cur.ResetsAt.Before(prev.ResetsAt.Add(-resetTolerance)) {
+	if prev.ResetsAt == nil || cur.ResetsAt == nil {
 		return false
 	}
-	if curPassed && !prevPassed {
-		return true
+	if cur.ResetsAt.Before(prev.ResetsAt.Add(-resetTolerance)) {
+		return false
 	}
-	if prev.ResetsAt == nil || cur.ResetsAt == nil {
-		return true
-	}
-	return cur.ResetsAt.Sub(*prev.ResetsAt) > resetTolerance
+	return (curPassed && !prevPassed) || cur.ResetsAt.Sub(*prev.ResetsAt) > resetTolerance
 }
 
 // drainOver sums the drops in remaining between from and to. A rise inside

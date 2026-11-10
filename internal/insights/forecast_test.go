@@ -219,3 +219,18 @@ func TestForecastStaleOldWindowAfterResetIsNotARefill(t *testing.T) {
 		t.Errorf("burn %v, want %v (1%% over 2h)", f.BurnPerHour, want)
 	}
 }
+
+// Readings without a reset time give no evidence of a refill, so an
+// out-of-order dip is still held: 50 -> 52 -> 51 -> 52 is 2%, not 3%.
+func TestForecastStaleReadingWithoutResetTime(t *testing.T) {
+	series := []QuotaObservation{}
+	for i, used := range []float64{50, 52, 51, 52} {
+		o := obs("a", testNow.Add(time.Duration(i-5)*time.Hour), used, testNow)
+		o.ResetsAt = nil
+		series = append(series, o)
+	}
+	f := forecastAt([]AccountSeries{{ID: "a", Observations: series}}, 6*time.Hour, 1)
+	if want := 2.0 / 6; !near(f.BurnPerHour, want) {
+		t.Errorf("burn %v, want %v (2%% over 6h)", f.BurnPerHour, want)
+	}
+}
