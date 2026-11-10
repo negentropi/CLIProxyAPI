@@ -11,10 +11,10 @@ six Claude accounts with 70% of their weekly limit left show "420% of 600%".
 Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool card.
 
 - **Chart.** A 7-day pool shows 14 days with now 3 days in; a 5-hour pool shows 2 days
-  with now a quarter of the way in. With several pools on screen they share one range,
-  laid out for the longest window, so a 5-hour pool next to a 7-day pool also shows
-  14 days. Use ‹ Today › above the first pool to move every pool by a whole span. The solid line is the recorded pool and the dashed line the projection,
-  both in the provider's color. "+N%" marks each reset, where an account returns to 100%;
+  with now a quarter of the way in. Pools on the same window share that range. A pool on
+  another window keeps its own span, and each card then shows its own dates. Use
+  ‹ Today › above the first pool to move every pool by its own span. The solid line is
+  the recorded pool and the dashed line the projection, both in the provider's color. "+N%" marks each reset, where an account returns to 100%;
   resets close together share one label ("+200%", or "6 resets" when many fall in one
   spot), and a label moved out of the way has a faint line back to its step. Hover or
   focus a label to see when, how much, and which accounts. The hatched area before
@@ -34,7 +34,8 @@ stats look 14 days ahead. Until a burn is measured the projection assumes no fur
 usage, and the legend says so.
 
 The table lists every account with the percent left in each window (the pool's window
-first), when it resets, and its runway: time until it reaches 0% in the pool's window,
+first), when it resets, and its runway: time until it first reaches 0% in any of its
+windows (the row says when another window, such as the 7-day limit, runs out first),
 its next reset, and its burn. An account is named by the `label` in its auth file when
 you set one, else by its email. Errors show a short reason ("Login expired — re-login");
 hover it for the raw message. Disabled accounts are folded into one row at the end and

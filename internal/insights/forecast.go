@@ -144,6 +144,24 @@ func (a *accountModel) measured(burn time.Duration) bool {
 	return inside >= 2
 }
 
+// accountRunway is when one window of an account first reaches 0% before the
+// horizon, and whether its burn is measured. The pool forecast uses the same
+// model, so a pool member's runway matches its EmptyAt.
+func accountRunway(series AccountSeries, in ForecastInput) (*time.Time, bool) {
+	if len(series.Observations) == 0 {
+		return nil, false
+	}
+	if in.Burn <= 0 {
+		in.Burn = 3 * time.Hour
+	}
+	m := newAccountModel(series, in)
+	if empty := m.emptyIntervals(in.Now.Add(in.Horizon)); len(empty) > 0 {
+		t := empty[0].from
+		return &t, m.measured(in.Burn)
+	}
+	return nil, m.measured(in.Burn)
+}
+
 // heldAt returns the observation step-held at t and whether its reset has
 // passed by t. Before the first observation the first reading is held
 // backwards, since nothing better is known.

@@ -127,6 +127,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 /* Pool card */
 .pool { padding: 24px 28px 18px; margin-bottom: 16px; }
 .pool-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pool-tools { display: flex; align-items: center; gap: 14px; font-size: 14px; }
 .pool-name { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 620; }
 .pool-name svg { width: 20px; height: 20px; }
 .pool-name .muted { font-size: 16px; font-weight: 450; cursor: default; }
@@ -156,6 +157,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 .key-line { width: 18px; height: 0; border-top: 2px solid var(--series, var(--accent)); display: inline-block; }
 .key-line.dash { border-top-style: dashed; }
 .tip { position: absolute; pointer-events: none; background: var(--surface-2); box-shadow: 0 0 0 1px var(--ring), var(--tip-shadow); border-radius: 10px; padding: 10px 12px; font-size: 13px; min-width: 210px; max-width: 320px; z-index: 5; display: none; }
+.tip.interactive { pointer-events: auto; }
+.tip .scroll { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; margin-top: 2px; }
 .tip .t { color: var(--ink-2); margin-bottom: 6px; font-weight: 550; }
 .tip .row { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 1px 0; }
 .tip .row b { font-weight: 640; font-variant-numeric: tabular-nums; }
@@ -333,7 +336,6 @@ const state = {
   windows: JSON.parse(store.get("windows", "{}")),
   excluded: JSON.parse(store.get("excluded", "{}")),
   offset: 0,
-  viewWindow: 0,
   quota: {},
   collapsed: JSON.parse(store.get("collapsed", "{}")),
   openDisabled: {},
@@ -364,9 +366,10 @@ function dur(ms) {
   const m = Math.floor(s / 60);
   if (m < 60) return m + "m";
   const h = Math.floor(m / 60);
-  if (h < 48) return h + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
-  const d = Math.floor(h / 24);
-  return d + "d" + (h % 24 ? " " + (h % 24) + "h" : "");
+  if (h < 24) return h + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  // From a day up: days and hours ("1d 13h"), minutes rounded into the hour.
+  const hr = Math.round(m / 60), d = Math.floor(hr / 24);
+  return d + "d" + (hr % 24 ? " " + (hr % 24) + "h" : "");
 }
 function ago(t) { if (!t) return "never"; const ms = Date.now() - new Date(t).getTime(); return ms < 5000 ? "just now" : dur(ms) + " ago"; }
 function until(t) { const ms = new Date(t).getTime() - Date.now(); return ms <= 0 ? "now" : "in " + dur(ms); }
@@ -546,7 +549,6 @@ function quotaURL(p) {
   if (state.windows[p]) qs.set("window", state.windows[p]);
   if ((state.excluded[p] || []).length) qs.set("exclude", state.excluded[p].join(","));
   if (state.offset !== 0) qs.set("offset", state.offset);
-  if (state.viewWindow) qs.set("viewWindow", state.viewWindow);
   return "/insights/api/quota?" + qs;
 }
 
@@ -576,20 +578,28 @@ function renderQuota() {
   if (!views.length && providers.every((p) => state.quota[p])) { main.innerHTML = `<div class="panel empty"><h3>No ${esc(providers.map(providerName).join(" or "))} accounts</h3>Log in an account to see its plan quota here.</div>`; return; }
   main.innerHTML = "";
   if (views.length) main.append(navRow(views));
+  const shared = views.every((v) => sameRange(v, views[0]));
   for (const v of views) {
     const section = document.createElement("section");
-    section.append(poolCard(v), accountsTable(v));
+    section.append(poolCard(v, !shared), accountsTable(v));
     main.append(section);
   }
 }
 
+// Pools on the same window share a range (the server derives it from the
+// window); a pool on another window keeps its own span and shows its range.
+// The nav pages every pool by its own span.
+function sameRange(a, b) { return Math.abs(new Date(a.from) - new Date(b.from)) + Math.abs(new Date(a.to) - new Date(b.to)) < 2 * HOUR; }
+function spanText(v) { const d = Math.round((new Date(v.to) - new Date(v.from)) / DAY); return d + " day" + (d === 1 ? "" : "s"); }
 function navRow(views) {
   const el = document.createElement("div");
   el.className = "navrow";
-  el.innerHTML = `<span class="range">${esc(rangeLabel(views[0].from, views[0].to))}</span>` +
-    `<button class="btn" type="button" data-d="-1" aria-label="Earlier">${CHEVRON_LEFT}</button>` +
+  const shared = views.every((v) => sameRange(v, views[0]));
+  const rule = shared ? `by ${spanText(views[0])}` : `each pool by its own span (${views.map((v) => `${providerName(v.provider)} ${spanText(v)}`).join(", ")})`;
+  el.innerHTML = `<span class="range"${shared ? "" : ` title="Pools on different limit windows show different ranges"`}>${shared ? esc(rangeLabel(views[0].from, views[0].to)) : "Ranges shown per pool"}</span>` +
+    `<button class="btn" type="button" data-d="-1" aria-label="Earlier: move ${esc(rule)}" title="Earlier: move ${esc(rule)}">${CHEVRON_LEFT}</button>` +
     `<button class="btn today" type="button" data-d="0"${state.offset === 0 ? ' aria-current="date"' : ""}>Today</button>` +
-    `<button class="btn" type="button" data-d="1" aria-label="Later">${CHEVRON_RIGHT}</button>`;
+    `<button class="btn" type="button" data-d="1" aria-label="Later: move ${esc(rule)}" title="Later: move ${esc(rule)}">${CHEVRON_RIGHT}</button>`;
   el.onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -630,7 +640,7 @@ function poolStats(v) {
   return stats;
 }
 
-function poolCard(v) {
+function poolCard(v, showRange) {
   const f = v.forecast;
   const el = document.createElement("article");
   el.className = "panel pool";
@@ -645,7 +655,7 @@ function poolCard(v) {
   el.innerHTML = `
     <div class="pool-top">
       <div class="pool-name">${providerIcon(v.provider)}<span>${esc(providerName(v.provider))}</span><span class="muted" title="${esc(membership.join(" · "))}">${v.accounts.length} account${v.accounts.length === 1 ? "" : "s"}</span></div>
-      <div data-slot="window"></div>
+      <div class="pool-tools">${showRange ? `<span class="muted num-t">${esc(rangeLabel(v.from, v.to))}</span>` : ""}<div data-slot="window"></div></div>
     </div>
     ${f.capacity > 0 ? `<div class="pool-head">
       <div class="hero"><span class="big">${pct(f.remaining, 0)}</span><span class="of">of ${pct(f.capacity, 0)}</span></div>
@@ -788,7 +798,8 @@ function poolChart(el, v) {
       if (g && g.projected === r.projected && rx - g.x0 < 1.5 * LABEL_W) { g.idx.push(i); g.t1 = t; g.delta += r.delta; return; }
       groups.push({ idx: [i], x0: rx, t0: t, t1: t, delta: r.delta, projected: r.projected });
     });
-    const placed = [];
+    // The "Now" label is already drawn above the plot; reset labels avoid it.
+    const placed = now >= from && now <= to ? [{ x: x(now), y: m.t - 14, w: 40 }] : [];
     groups.forEach((g, gi) => {
       const series = g.projected ? proj : rec;
       const after = series.find((d) => d.t >= g.t1);
@@ -804,15 +815,17 @@ function poolChart(el, v) {
       // Candidates: above the step; else below it, right of the riser; else
       // (near 0%, no room below) stacked higher, right of the riser.
       const right = inside(rx + w / 2 + 8);
-      const slots = [[inside(rx), top - 12, top], [right, low + 24, low], [right, low + 46, low], [right, top - 34, top], [right, top - 56, top]]
-        .filter(([, sy]) => sy - 14 >= m.t - 26 && sy <= base - 4);
+      // A riser off the plot has nothing to point a leader at: keep the label on the step.
+      const onPlot = rx >= m.l && rx <= m.l + pw && top >= m.t - 2 && low <= base;
+      const slots = [[inside(rx), top - 12, top], ...(onPlot ? [[right, low + 24, low], [right, low + 46, low], [right, top - 34, top], [right, top - 56, top]] : [])]
+        .filter(([, sy], k) => k === 0 || (sy - 14 >= m.t - 26 && sy <= base - 4));
       let [cx, ly, anchor] = slots[0] || [inside(rx), top - 12, top];
       for (const slot of slots) {
         [cx, ly, anchor] = slot;
         if (!placed.some((p) => Math.abs(p.x - cx) < (p.w + w) / 2 && Math.abs(p.y - ly) < h)) break;
       }
       placed.push({ x: cx, y: ly, w });
-      if (cx !== inside(rx) || ly !== top - 12) svg += `<line x1="${rx}" y1="${anchor}" x2="${cx - w / 2 + 2}" y2="${ly - 5}" stroke="var(--axis)" stroke-width="1"/>`;
+      if (cx !== inside(rx) || ly !== top - 12) svg += `<line x1="${rx}" y1="${anchor}" x2="${cx - w / 2 + 2}" y2="${ly - 5}" stroke="var(--muted)" stroke-opacity="0.6" stroke-width="1"/>`;
       const label = g.idx.length > 1 ? `${g.idx.length} resets, +${pct(g.delta, 0)} in total` : `Reset ${text} ${when(g.t0)}`;
       svg += `<g class="rst" tabindex="0" data-g="${gi}" role="button" aria-label="${esc(label)}"><rect x="${cx - w / 2}" y="${ly - 15}" width="${w}" height="${h}" rx="5" fill="transparent"/><text class="ann" x="${cx}" y="${ly}" text-anchor="middle" fill="${g.projected ? "var(--ink-2)" : "var(--ink)"}">${esc(text)}</text></g>`;
     });
@@ -838,7 +851,12 @@ function poolChart(el, v) {
     tip.style.left = Math.min(rect.width - tw, Math.max(0, px + 16 + tw > rect.width ? px - tw - 16 : px + 16)) + "px";
     tip.style.top = "6px";
   };
-  const hide = () => { tip.style.display = "none"; cross.setAttribute("opacity", "0"); dot.setAttribute("opacity", "0"); };
+  const hide = () => { clearTimeout(tip.hideTimer); tip.classList.remove("interactive"); tip.style.display = "none"; cross.setAttribute("opacity", "0"); dot.setAttribute("opacity", "0"); };
+  // A reset tooltip can be scrolled: it stays open while the pointer or focus is on it.
+  const hideSoon = () => { clearTimeout(tip.hideTimer); tip.hideTimer = setTimeout(hide, 200); };
+  tip.onpointerenter = () => clearTimeout(tip.hideTimer);
+  tip.onpointerleave = hideSoon;
+  tip.onfocusout = (e) => { if (!tip.contains(e.relatedTarget)) hideSoon(); };
   const all = [...rec, ...proj.slice(1)];
   const cross = el.querySelector(".cross"), dot = el.querySelector(".cdot"), hit = el.querySelector(".hit");
   hit.addEventListener("pointermove", (e) => {
@@ -846,6 +864,7 @@ function poolChart(el, v) {
     const rect = el.getBoundingClientRect();
     const sx = (e.clientX - rect.left) * (W / rect.width);
     const t = from + ((sx - m.l) / pw) * (to - from);
+    clearTimeout(tip.hideTimer); tip.classList.remove("interactive");
     if (hs && t < hs) {
       const px = Math.max(m.l, Math.min(m.l + pw, sx));
       cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", "0.25"); dot.setAttribute("opacity", "0");
@@ -873,15 +892,17 @@ function poolChart(el, v) {
       ? `<div class="t">${esc(when(rs[0].t))} · ${kind}</div><div class="big">+${pct(rs[0].delta, 0)}</div>` +
         `<div class="line">${rs[0].accounts.length} account${rs[0].accounts.length === 1 ? "" : "s"} back to 100%</div>` +
         `<div class="who-list">${rs[0].accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`
-      : `<div class="t">${rs.length} resets · ${kind}</div><div class="big">+${pct(g.delta, 0)}</div>` +
-        rs.map((r) => `<div class="who-list"><b>+${pct(r.delta, 0)}</b> · ${esc(when(r.t))}<br>${r.accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`).join("");
+      : `<div class="t">${rs.length} resets · ${kind}</div>` +
+        (rs.length >= 3 ? `<div class="line">${esc(dayTime(rs[0].t))} – ${esc(dayTime(rs[rs.length - 1].t))}</div>` : `<div class="big">+${pct(g.delta, 0)}</div>`) +
+        `<div class="scroll" tabindex="0" aria-label="Resets">${rs.map((r) => `<div class="who-list"><b>+${pct(r.delta, 0)}</b> · ${esc(when(r.t))}<br>${r.accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`).join("")}</div>`;
+    tip.classList.toggle("interactive", rs.length > 1);
     place(x(g.t1) * (rect.width / W), rect);
   };
   for (const g of el.querySelectorAll(".rst")) {
     g.addEventListener("pointerenter", () => showReset(g));
     g.addEventListener("focus", () => showReset(g));
-    g.addEventListener("pointerleave", hide);
-    g.addEventListener("blur", hide);
+    g.addEventListener("pointerleave", hideSoon);
+    g.addEventListener("blur", (e) => { if (!tip.contains(e.relatedTarget)) hideSoon(); });
   }
 }
 
@@ -920,13 +941,17 @@ function accountsTable(v) {
     let runway = `<span class="na">—</span>`;
     const pw = a.windows.find((w) => w.name === v.window);
     const resetLine = pw && pw.resetsAt && !pw.resetPassed ? `<div class="line">Resets ${esc(dayTime(pw.resetsAt))}</div>` : "";
-    if (fa) {
+    // Runway is the earliest empty time across every window the account
+    // reports, so a 5h view still shows when the weekly limit binds first.
+    const rw = a.runway;
+    if (rw && a.status !== "disabled") {
       let main;
-      if (fa.emptyAt) main = `<div class="main${new Date(fa.emptyAt) - Date.now() < 6 * HOUR ? " bad" : ""}" title="Reaches 0% ${esc(when(fa.emptyAt))}">${esc(dur(new Date(fa.emptyAt) - Date.now()))}</div>`;
-      else if (!fa.measured) main = `<div class="main quiet" title="Readings do not cover the last ${esc(v.burn)} yet">Not enough history</div>`;
-      else main = `<div class="main" title="${fa.burnPerHour > 0 ? "Does not reach 0% within the forecast" : "No usage in the burn window"}">Over ${Math.round(f.horizonSeconds / 86400)} days</div>`;
-      const burn = fa.measured ? `<div class="line muted">${rate(fa.burnPerHour)} burn</div>` : "";
-      runway = `<div class="runway">${main}${resetLine}${burn}</div>`;
+      if (rw.emptyAt) main = `<div class="main${new Date(rw.emptyAt) - Date.now() < 6 * HOUR ? " bad" : ""}" title="${esc(windowLabel(rw.window, true))} reaches 0% ${esc(when(rw.emptyAt))}">${esc(dur(new Date(rw.emptyAt) - Date.now()))}</div>`;
+      else if (!rw.measured) main = `<div class="main quiet" title="Readings do not cover the last ${esc(v.burn)} yet">Not enough history</div>`;
+      else main = `<div class="main" title="No limit reaches 0% within the forecast">Over ${Math.round(f.horizonSeconds / 86400)} days</div>`;
+      const binding = rw.emptyAt && rw.window !== v.window ? `<div class="line">${esc(windowLabel(rw.window, true))} runs out first</div>` : resetLine;
+      const burn = fa && fa.measured ? `<div class="line muted">${rate(fa.burnPerHour)} burn</div>` : "";
+      runway = `<div class="runway">${main}${binding}${burn}</div>`;
     }
 
     const refreshing = a.refreshing || (v.refreshingAll && a.status !== "disabled");
@@ -1212,12 +1237,7 @@ async function run(task) {
 }
 function loadQuota() {
   return run(async (signal) => {
-    const fetchAll = () => Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
-    let views = await fetchAll();
-    // Every visible pool shows one range: laid out for the longest window on
-    // screen, so the nav row describes them all and one click moves them alike.
-    const need = Math.max(0, ...views.filter((v) => v.accounts.length).map((v) => v.windowMinutes));
-    if (need !== state.viewWindow) { state.viewWindow = need; views = await fetchAll(); }
+    const views = await Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
     for (const v of views) state.quota[v.provider] = v;
   });
 }

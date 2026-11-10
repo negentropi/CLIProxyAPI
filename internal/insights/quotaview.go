@@ -28,13 +28,10 @@ type QuotaQuery struct {
 	Window   string
 	Burn     string
 	Usage    string
-	// Offset pages the chart by whole spans: -1 is the span before the default view.
-	Offset int
-	// ViewWindow lays the chart out as for a window of this many minutes when it
-	// is longer than the pool's own, so pools with different windows can share
-	// one visible range.
-	ViewWindow int
-	Exclude    map[string]bool
+	// Offset pages the chart by whole spans of this pool's window: -1 is the
+	// span before the default view. Pools on the same window share a range.
+	Offset  int
+	Exclude map[string]bool
 }
 
 // parseQuotaQuery falls back to defaults for anything missing or unknown.
@@ -54,9 +51,6 @@ func parseQuotaQuery(get func(string) string) QuotaQuery {
 	}
 	if offset, err := strconv.Atoi(get("offset")); err == nil {
 		q.Offset = min(max(offset, -maxViewOffset), maxViewOffset)
-	}
-	if minutes, err := strconv.Atoi(get("viewWindow")); err == nil && minutes > 0 {
-		q.ViewWindow = min(minutes, 366*24*60)
 	}
 	for _, id := range strings.Split(get("exclude"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -111,9 +105,19 @@ type QuotaAccount struct {
 	Excluded           bool            `json:"excluded"`
 	ObservedAt         *time.Time      `json:"observedAt,omitempty"`
 	Windows            []AccountWindow `json:"windows"`
+	Runway             *Runway         `json:"runway,omitempty"`
 	Refreshing         bool            `json:"refreshing"`
 	RefreshError       string          `json:"refreshError,omitempty"`
 	RefreshErrorDetail string          `json:"refreshErrorDetail,omitempty"`
+}
+
+// Runway is when an account first runs out in any of its windows, so a 5h
+// view still warns when the weekly limit binds first. Measured is false when
+// any window's readings do not cover the burn window yet.
+type Runway struct {
+	EmptyAt  *time.Time `json:"emptyAt,omitempty"`
+	Window   string     `json:"window,omitempty"`
+	Measured bool       `json:"measured"`
 }
 
 // AccountWindow is the latest reading of one window. ResetPassed means the
@@ -158,7 +162,7 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 	view.Windows = windowKinds(series)
 	view.Window, view.WindowMinutes = pickWindow(view.Windows, q.Window)
 
-	span, past := viewSpan(max(view.WindowMinutes, q.ViewWindow))
+	span, past := viewSpan(view.WindowMinutes)
 	view.Offset = q.Offset
 	view.From = now.Add(-past + time.Duration(q.Offset)*span).UTC()
 	view.To = view.From.Add(span)
@@ -186,6 +190,14 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 		}
 		for _, w := range sortedWindowNames(series[a.ID]) {
 			obs := series[a.ID][w]
+			emptyAt, measured := accountRunway(AccountSeries{ID: a.ID, Observations: obs}, in)
+			if row.Runway == nil {
+				row.Runway = &Runway{Measured: true}
+			}
+			row.Runway.Measured = row.Runway.Measured && measured
+			if emptyAt != nil && (row.Runway.EmptyAt == nil || emptyAt.Before(*row.Runway.EmptyAt)) {
+				row.Runway.EmptyAt, row.Runway.Window = emptyAt, w
+			}
 			last := obs[len(obs)-1]
 			row.Windows = append(row.Windows, AccountWindow{
 				Name: last.Window, WindowMinutes: last.WindowMinutes, UsedPercent: last.UsedPercent,

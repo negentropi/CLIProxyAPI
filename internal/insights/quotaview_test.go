@@ -1,7 +1,6 @@
 package insights
 
 import (
-	"strconv"
 	"testing"
 	"time"
 
@@ -9,8 +8,8 @@ import (
 )
 
 // The default chart is mostly forecast: a weekly pool shows 14 days with now
-// 3 days in, a 5h pool 2 days with now at 25%. Offset pages by whole spans.
-// A 5h pool laid out with a weekly viewWindow shares the weekly pool's range.
+// 3 days in, a 5h pool 2 days with now at 25%. Offset pages by whole spans of
+// the pool's own window; a stray viewWindow parameter no longer widens a 5h pool.
 func TestQuotaViewSpanAndOffset(t *testing.T) {
 	store := newStore("", fixedClock)
 	defer store.Close()
@@ -22,21 +21,18 @@ func TestQuotaViewSpanAndOffset(t *testing.T) {
 	auths := []*coreauth.Auth{{ID: "a.json", Provider: "claude"}}
 	day := 24 * time.Hour
 	for _, tc := range []struct {
-		window     string
-		offset     string
-		from, to   time.Duration
-		viewWindow int
+		window   string
+		offset   string
+		from, to time.Duration
 	}{
-		{"weekly", "", -3 * day, 11 * day, 0},
-		{"weekly", "-1", -17 * day, -3 * day, 0},
-		{"5h", "", -12 * time.Hour, 36 * time.Hour, 0},
-		{"5h", "1", 36 * time.Hour, 84 * time.Hour, 0},
-		{"5h", "", -3 * day, 11 * day, week},
-		{"weekly", "", -3 * day, 11 * day, 300},
-		{"weekly", "9999", -3*day + maxViewOffset*14*day, 11*day + maxViewOffset*14*day, 0},
+		{"weekly", "", -3 * day, 11 * day},
+		{"weekly", "-1", -17 * day, -3 * day},
+		{"5h", "", -12 * time.Hour, 36 * time.Hour},
+		{"5h", "1", 36 * time.Hour, 84 * time.Hour},
+		{"weekly", "9999", -3*day + maxViewOffset*14*day, 11*day + maxViewOffset*14*day},
 	} {
 		q := parseQuotaQuery(func(k string) string {
-			return map[string]string{"provider": "claude", "window": tc.window, "offset": tc.offset, "viewWindow": strconv.Itoa(tc.viewWindow)}[k]
+			return map[string]string{"provider": "claude", "window": tc.window, "offset": tc.offset, "viewWindow": "10080"}[k]
 		})
 		v := store.QuotaView(q, auths, refreshState{}, testNow)
 		if !v.From.Equal(testNow.Add(tc.from)) || !v.To.Equal(testNow.Add(tc.to)) {
@@ -91,5 +87,29 @@ func TestReadableError(t *testing.T) {
 		if got := readableError(raw); got != want {
 			t.Errorf("readableError(%q) = %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// In a 5h view the weekly limit can still run out first: runway is the
+// earliest empty time across every window, not just the pool's.
+func TestQuotaAccountRunwayUsesEveryWindow(t *testing.T) {
+	store := newStore("", fixedClock)
+	defer store.Close()
+	fiveReset, weekReset := testNow.Add(2*time.Hour), testNow.Add(5*24*time.Hour)
+	store.record([]QuotaObservation{
+		// 5h: idle at 10% used, so it never empties.
+		{T: testNow.Add(-4 * time.Hour), AuthID: "a.json", Provider: "claude", Window: "5h", WindowMinutes: 300, UsedPercent: 10, ResetsAt: &fiveReset},
+		// weekly: 40% -> 46% used over 3h is 2%/h, so 54% left lasts 27h.
+		{T: testNow.Add(-4 * time.Hour), AuthID: "a.json", Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: 40, ResetsAt: &weekReset},
+		{T: testNow.Add(-time.Minute), AuthID: "a.json", Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: 46, ResetsAt: &weekReset},
+	})
+	auths := []*coreauth.Auth{{ID: "a.json", Provider: "claude"}}
+	v := store.QuotaView(QuotaQuery{Provider: "claude", Window: "5h", Burn: "3h", Usage: "1"}, auths, refreshState{}, testNow)
+	if len(v.Forecast.Accounts) != 1 || v.Forecast.Accounts[0].EmptyAt != nil {
+		t.Fatalf("5h pool forecast = %+v, want the account never empty on its 5h window", v.Forecast.Accounts)
+	}
+	rw := v.Accounts[0].Runway
+	if rw == nil || rw.Window != "weekly" || !sameTime(rw.EmptyAt, testNow.Add(27*time.Hour)) || !rw.Measured {
+		t.Errorf("runway = %+v, want the weekly limit empty at now+27h", rw)
 	}
 }
