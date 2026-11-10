@@ -11,18 +11,22 @@ six Claude accounts with 70% of their weekly limit left show "420% of 600%".
 Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool card.
 
 - **Chart.** A 7-day pool shows 14 days with now 3 days in; a 5-hour pool shows 2 days
-  with now a quarter of the way in. Use ‹ Today › above the first pool to page by a
-  whole span. The solid line is the recorded pool and the dashed line the projection,
+  with now a quarter of the way in. With several pools on screen they share one range,
+  laid out for the longest window, so a 5-hour pool next to a 7-day pool also shows
+  14 days. Use ‹ Today › above the first pool to move every pool by a whole span. The solid line is the recorded pool and the dashed line the projection,
   both in the provider's color. "+N%" marks each reset, where an account returns to 100%;
-  hover or focus a label to see when, how much, and which accounts. The hatched area
-  before "Recording since …" has no readings. Switch to Drain rate to plot how fast the
+  resets close together share one label ("+200%", or "6 resets" when many fall in one
+  spot), and a label moved out of the way has a faint line back to its step. Hover or
+  focus a label to see when, how much, and which accounts. The hatched area before
+  "Recording since …" has no readings. Switch to Drain rate to plot how fast the
   pool drains in percent per hour instead.
 - **Pool empty.** The first time every account would sit at 0% at once, or "Not by" the
   end of the 14-day forecast.
 - **First empty.** The first account to reach 0%, and when (hover for which one).
 - **Next reset.** The next reset and how much it adds to the pool.
 - **Burn.** How fast the pool drained over the burn window (1h, 3h, or 6h). It reads
-  "Not enough history" until the readings cover that window.
+  "Not enough history" until the readings cover that window, and "2 of 4 measured"
+  while only some accounts' readings do.
 
 The projection drains each account at its own burn rate, times the Future usage setting
 (half, same as now, or double). An account stops at 0% and refills at each reset. The
@@ -66,7 +70,8 @@ A failed refresh shows its reason on the account row.
 ## Privacy controls
 
 Emails are masked by default (`fe•••1@s•••.dev`). Select Show emails to see them.
-The page remembers this choice, the theme (Auto, Light, Dark), and the other controls
+The page remembers this choice, the theme (the sun/moon button cycles Auto, Light, and
+Dark), and the other controls
 in the browser's local storage.
 
 ## Storage

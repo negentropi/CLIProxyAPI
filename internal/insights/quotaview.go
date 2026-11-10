@@ -29,8 +29,12 @@ type QuotaQuery struct {
 	Burn     string
 	Usage    string
 	// Offset pages the chart by whole spans: -1 is the span before the default view.
-	Offset  int
-	Exclude map[string]bool
+	Offset int
+	// ViewWindow lays the chart out as for a window of this many minutes when it
+	// is longer than the pool's own, so pools with different windows can share
+	// one visible range.
+	ViewWindow int
+	Exclude    map[string]bool
 }
 
 // parseQuotaQuery falls back to defaults for anything missing or unknown.
@@ -50,6 +54,9 @@ func parseQuotaQuery(get func(string) string) QuotaQuery {
 	}
 	if offset, err := strconv.Atoi(get("offset")); err == nil {
 		q.Offset = min(max(offset, -maxViewOffset), maxViewOffset)
+	}
+	if minutes, err := strconv.Atoi(get("viewWindow")); err == nil && minutes > 0 {
+		q.ViewWindow = min(minutes, 366*24*60)
 	}
 	for _, id := range strings.Split(get("exclude"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -151,7 +158,7 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 	view.Windows = windowKinds(series)
 	view.Window, view.WindowMinutes = pickWindow(view.Windows, q.Window)
 
-	span, past := viewSpan(view.WindowMinutes)
+	span, past := viewSpan(max(view.WindowMinutes, q.ViewWindow))
 	view.Offset = q.Offset
 	view.From = now.Add(-past + time.Duration(q.Offset)*span).UTC()
 	view.To = view.From.Add(span)
@@ -285,6 +292,7 @@ var errorKinds = map[string]string{
 	"invalid_grant":        "Login expired — re-login",
 	"invalid_token":        "Login expired — re-login",
 	"token_expired":        "Login expired — re-login",
+	"expired_token":        "Login expired — re-login",
 	"unauthorized":         "Login expired — re-login",
 	"permission_error":     "No access — check the account's plan",
 	"rate_limit_error":     "Rate limited — try again later",
@@ -327,11 +335,20 @@ func readableError(raw string) string {
 		return friendly
 	}
 	lower := strings.ToLower(raw)
-	if strings.Contains(lower, "status 401") || strings.Contains(lower, "invalid_grant") || strings.Contains(lower, "invalid grant") {
+	if strings.Contains(lower, "status 401") || containsAny(lower, "invalid_grant", "invalid grant", "token expired", "expired token", "token_expired", "token has expired") {
 		return errorKinds["authentication_error"]
 	}
 	if message != "" {
 		return truncate(message)
 	}
 	return truncate(raw)
+}
+
+func containsAny(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
 }

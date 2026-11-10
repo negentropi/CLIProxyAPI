@@ -1,6 +1,7 @@
 package insights
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 // The default chart is mostly forecast: a weekly pool shows 14 days with now
 // 3 days in, a 5h pool 2 days with now at 25%. Offset pages by whole spans.
+// A 5h pool laid out with a weekly viewWindow shares the weekly pool's range.
 func TestQuotaViewSpanAndOffset(t *testing.T) {
 	store := newStore("", fixedClock)
 	defer store.Close()
@@ -20,18 +22,21 @@ func TestQuotaViewSpanAndOffset(t *testing.T) {
 	auths := []*coreauth.Auth{{ID: "a.json", Provider: "claude"}}
 	day := 24 * time.Hour
 	for _, tc := range []struct {
-		window   string
-		offset   string
-		from, to time.Duration
+		window     string
+		offset     string
+		from, to   time.Duration
+		viewWindow int
 	}{
-		{"weekly", "", -3 * day, 11 * day},
-		{"weekly", "-1", -17 * day, -3 * day},
-		{"5h", "", -12 * time.Hour, 36 * time.Hour},
-		{"5h", "1", 36 * time.Hour, 84 * time.Hour},
-		{"weekly", "9999", -3*day + maxViewOffset*14*day, 11*day + maxViewOffset*14*day},
+		{"weekly", "", -3 * day, 11 * day, 0},
+		{"weekly", "-1", -17 * day, -3 * day, 0},
+		{"5h", "", -12 * time.Hour, 36 * time.Hour, 0},
+		{"5h", "1", 36 * time.Hour, 84 * time.Hour, 0},
+		{"5h", "", -3 * day, 11 * day, week},
+		{"weekly", "", -3 * day, 11 * day, 300},
+		{"weekly", "9999", -3*day + maxViewOffset*14*day, 11*day + maxViewOffset*14*day, 0},
 	} {
 		q := parseQuotaQuery(func(k string) string {
-			return map[string]string{"provider": "claude", "window": tc.window, "offset": tc.offset}[k]
+			return map[string]string{"provider": "claude", "window": tc.window, "offset": tc.offset, "viewWindow": strconv.Itoa(tc.viewWindow)}[k]
 		})
 		v := store.QuotaView(q, auths, refreshState{}, testNow)
 		if !v.From.Equal(testNow.Add(tc.from)) || !v.To.Equal(testNow.Add(tc.to)) {
@@ -75,8 +80,11 @@ func TestReadableError(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"type":"error","error":{"type":"permission_error","message":"nope"}}`:       "No access — check the account's plan",
 		`{"error":{"message":"You exceeded your quota","code":"insufficient_quota"}}`: "You exceeded your quota",
-		`status 401: unauthorized`:     "Login expired — re-login",
-		`invalid grant (retrying)`:     "Login expired — re-login",
+		`status 401: unauthorized`:      "Login expired — re-login",
+		`invalid grant (retrying)`:      "Login expired — re-login",
+		`refresh failed: token expired`: "Login expired — re-login",
+		`upstream: expired token`:       "Login expired — re-login",
+		`{"error":{"code":"token_expired","message":"Provided authentication token is expired."}}`: "Login expired — re-login",
 		`dial tcp: connection refused`: "dial tcp: connection refused",
 		``:                             "",
 	} {

@@ -13,7 +13,7 @@
   --surface-3: #e6e5e1;
   --ink: #111110;
   --ink-2: #4d4c48;
-  --muted: #8a8984;
+  --muted: #686762;
   --grid: rgba(17, 17, 16, 0.07);
   --axis: rgba(17, 17, 16, 0.18);
   --ring: rgba(17, 17, 16, 0.08);
@@ -27,6 +27,7 @@
   --claude: #c8603c;
   --codex: #4767b8;
   --hatch: rgba(17, 17, 16, 0.10);
+  --pfill: 0.12; --pfill-flat: 0.05;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
   --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
   --shadow: 0 1px 2px rgba(17, 17, 16, 0.04);
@@ -36,11 +37,11 @@
   :root:where(:not([data-theme="light"])) {
     color-scheme: dark;
     --page: #080808; --surface: #121212; --surface-2: #1b1b1b; --surface-3: #262626;
-    --ink: #f3f2ef; --ink-2: #b5b4ae; --muted: #7d7c77;
+    --ink: #f3f2ef; --ink-2: #b5b4ae; --muted: #8a8984;
     --grid: rgba(255, 255, 255, 0.055); --axis: rgba(255, 255, 255, 0.14); --ring: rgba(255, 255, 255, 0.07);
     --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --other: #5b5a55;
     --warning: #e0a12a; --critical: #e5604f;
-    --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06);
+    --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
     --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
     --shadow: none; --tip-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -49,11 +50,11 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #080808; --surface: #121212; --surface-2: #1b1b1b; --surface-3: #262626;
-  --ink: #f3f2ef; --ink-2: #b5b4ae; --muted: #7d7c77;
+  --ink: #f3f2ef; --ink-2: #b5b4ae; --muted: #8a8984;
   --grid: rgba(255, 255, 255, 0.055); --axis: rgba(255, 255, 255, 0.14); --ring: rgba(255, 255, 255, 0.07);
   --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --other: #5b5a55;
   --warning: #e0a12a; --critical: #e5604f;
-  --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06);
+  --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
   --shadow: none; --tip-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -78,7 +79,8 @@ h1 { font-size: 28px; font-weight: 650; margin: 0; letter-spacing: -0.02em; line
 .views button[aria-selected="true"] { color: var(--ink); background: var(--surface-2); }
 .tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .sub { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.sub .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: 1px; }
+.sub { padding: 6px; cursor: default; }
+.sub .dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--good); }
 .sub.stale .dot { background: var(--serious); }
 
 .btn { border: 0; background: transparent; border-radius: 9px; padding: 7px 12px; font-size: 14px; font-weight: 550; cursor: pointer; color: var(--ink-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
@@ -88,6 +90,8 @@ h1 { font-size: 28px; font-weight: 650; margin: 0; letter-spacing: -0.02em; line
 .btn.soft { background: var(--surface); box-shadow: 0 0 0 1px var(--ring); padding: 9px 16px; }
 .btn.soft:hover { background: var(--surface-2); }
 .btn.soft[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); }
+.btn.icon { padding: 9px 11px; }
+.btn.icon svg { width: 16px; height: 16px; }
 .btn.primary { background: var(--ink); color: var(--page); padding: 9px 16px; }
 .btn.primary:hover { background: var(--ink); color: var(--page); opacity: 0.9; }
 .btn.busy svg { animation: spin 0.9s linear infinite; }
@@ -169,22 +173,25 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 .acct-head .grow { flex: 1; }
 .acct-head .btn { font-size: 13px; color: var(--muted); }
 .acct-scroll { overflow-x: auto; }
-table.q { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.q { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+/* Fixed columns so every provider's table lines up. */
+col.c-acct { width: 260px; } col.c-lim { width: 230px; } col.c-run { width: 200px; }
 .q th { color: var(--muted); font-weight: 500; text-align: left; padding: 8px 18px 12px; white-space: nowrap; font-size: 14px; }
 .q th:first-child, .q td:first-child { padding-left: 24px; }
 .q th:last-child, .q td:last-child { padding-right: 24px; }
 .q td { padding: 18px; border-top: 1px solid var(--grid); vertical-align: middle; height: 92px; }
 .q tr.out td:not(.keep) { opacity: 0.45; }
 .q .act { text-align: right; width: 1%; white-space: nowrap; }
-.who { display: flex; align-items: center; gap: 10px; min-width: 220px; position: relative; }
+.who { display: flex; align-items: center; gap: 10px; min-width: 0; position: relative; }
 .pick { position: absolute; left: -20px; margin: 0; accent-color: var(--ink-2); opacity: 0; transition: opacity .12s; cursor: pointer; }
 tr:hover .pick, tr:focus-within .pick, .pick:not(:checked) { opacity: 1; }
-.who .name { font-weight: 620; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.who .name { font-weight: 620; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who .meta { color: var(--muted); font-size: 14px; white-space: nowrap; display: flex; gap: 6px; align-items: center; margin-top: 3px; }
 .who .meta svg { width: 14px; height: 14px; flex: none; }
 .who .meta .st { font-weight: 550; }
-.who .err { color: var(--critical); font-size: 13px; margin-top: 3px; max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-.wcell { min-width: 190px; width: 230px; }
+.who .err { color: var(--critical); font-size: 13px; font-weight: 550; margin-top: 3px; cursor: default; }
+.who .meta { overflow: hidden; }
+.wcell { padding-right: 28px !important; }
 .wtop { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .wtop b { font-weight: 650; font-variant-numeric: tabular-nums; font-size: 17px; }
 .wtop span { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; }
@@ -257,12 +264,25 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tbl-wrap { overflow: auto; }
 
 @media (max-width: 1100px) { .stats { gap: 10px 28px; } .hero .big { font-size: 52px; } }
+@media (max-width: 1000px) {
+  col.c-acct { width: 190px; } col.c-lim { width: 160px; } col.c-run { width: 150px; } col.c-act { width: 52px; }
+  .q td { padding: 12px 10px; height: 80px; }
+  .q th { padding: 8px 10px 10px; }
+  .q th:first-child, .q td:first-child { padding-left: 30px; }
+  .q th:last-child, .q td:last-child { padding-right: 12px; }
+  .wcell { padding-right: 16px !important; }
+  .q .act .btn { padding: 8px; }
+  .q .act .btn .lbl { display: none; }
+  .runway .main, .runway .line { white-space: normal; }
+  .who .name { font-size: 15px; }
+  .acct-head { padding: 14px 16px; }
+}
+@media (max-width: 760px) { .wsub { display: none; } }
 @media (max-width: 900px) {
   .wrap { padding: 20px 18px 48px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .pool { padding: 20px 18px 14px; }
-  .q th:first-child, .q td:first-child { padding-left: 34px; }
 }
 @media (forced-colors: active) { .meter i, .sw { forced-color-adjust: none; } }
 </style>
@@ -276,8 +296,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
       <nav class="views" id="tabs" role="tablist"></nav>
     </div>
     <div class="tools">
-      <span class="sub" id="sub"><span class="dot"></span>Loading…</span>
-      <div class="seg" id="theme" role="group" aria-label="Theme"></div>
+      <span class="sub" id="sub" role="img" title="Loading…" aria-label="Loading…"><span class="dot"></span></span>
+      <button class="btn soft icon" type="button" id="theme"></button>
       <button class="btn soft" type="button" id="emails"></button>
       <button class="btn primary" type="button" id="refresh-all" hidden></button>
     </div>
@@ -313,6 +333,7 @@ const state = {
   windows: JSON.parse(store.get("windows", "{}")),
   excluded: JSON.parse(store.get("excluded", "{}")),
   offset: 0,
+  viewWindow: 0,
   quota: {},
   collapsed: JSON.parse(store.get("collapsed", "{}")),
   openDisabled: {},
@@ -419,16 +440,23 @@ function renderHeader() {
   const tabs = $("tabs");
   tabs.innerHTML = [["quota", "Quota"], ["usage", "Usage"]].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${state.tab === v}">${l}</button>`).join("");
   tabs.onclick = (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== state.tab) { state.tab = b.dataset.v; store.set("tab", state.tab); renderHeader(); render(); load(); } };
-  const theme = seg([["system", "Auto"], ["light", "Light"], ["dark", "Dark"]], state.theme, (v) => { state.theme = v; store.set("theme", v); applyTheme(); renderHeader(); render(); }, "Theme");
-  theme.classList.add("small");
-  $("theme").replaceWith(theme);
-  theme.id = "theme";
+  const mode = THEMES[state.theme] || THEMES.system;
+  const theme = $("theme");
+  theme.innerHTML = mode.icon;
+  theme.title = `Theme: ${mode.label}. Switch to ${THEMES[mode.next].label}`;
+  theme.setAttribute("aria-label", theme.title);
   const emails = $("emails");
   emails.setAttribute("aria-pressed", state.showEmails);
   emails.innerHTML = `${state.showEmails ? EYE_OFF_ICON : EYE_ICON}${state.showEmails ? "Hide emails" : "Show emails"}`;
   renderRefreshAll();
   renderCount();
 }
+const THEMES = {
+  system: { label: "Auto", next: "light", icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor"/></svg>' },
+  light: { label: "Light", next: "dark", icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>' },
+  dark: { label: "Dark", next: "system", icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>' },
+};
+$("theme").onclick = () => { state.theme = (THEMES[state.theme] || THEMES.system).next; store.set("theme", state.theme); applyTheme(); renderHeader(); render(); };
 function applyTheme() {
   if (state.theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = state.theme;
@@ -518,6 +546,7 @@ function quotaURL(p) {
   if (state.windows[p]) qs.set("window", state.windows[p]);
   if ((state.excluded[p] || []).length) qs.set("exclude", state.excluded[p].join(","));
   if (state.offset !== 0) qs.set("offset", state.offset);
+  if (state.viewWindow) qs.set("viewWindow", state.viewWindow);
   return "/insights/api/quota?" + qs;
 }
 
@@ -549,7 +578,7 @@ function renderQuota() {
   if (views.length) main.append(navRow(views));
   for (const v of views) {
     const section = document.createElement("section");
-    section.append(poolCard(v, views[0]), accountsTable(v));
+    section.append(poolCard(v), accountsTable(v));
     main.append(section);
   }
 }
@@ -592,37 +621,37 @@ function poolStats(v) {
     ? { k: "Next reset", v: `+${pct(f.nextReset.delta, 0)} · ${soon(f.nextReset.t)}`, title: `${until(f.nextReset.t)} · ${f.nextReset.accounts.map((id) => labelOf(v, id)).join(", ")}` }
     : { k: "Next reset", v: "None reported", quiet: true, title: "No reset time reported" });
   const members = f.accounts.length;
-  stats.push(f.measured
-    ? { k: `Burn, last ${v.burn}`, v: rate(f.burnPerHour), title: members ? `${rate(f.burnPerHour / members)} per account on average` : "" }
-    : { k: `Burn, last ${v.burn}`, v: "Not enough history", quiet: true, title: `Readings do not cover the last ${v.burn} yet` });
+  const measured = f.measuredAccounts;
+  stats.push(!measured
+    ? { k: `Burn, last ${v.burn}`, v: "Not enough history", quiet: true, title: `Readings do not cover the last ${v.burn} yet` }
+    : measured < members
+      ? { k: `Burn, last ${v.burn}`, v: `${rate(f.burnPerHour)} · ${measured} of ${members} measured`, title: `Partial history: ${members - measured} account${members - measured === 1 ? "'s" : "s'"} readings do not cover the last ${v.burn} yet` }
+      : { k: `Burn, last ${v.burn}`, v: rate(f.burnPerHour), title: `${rate(f.burnPerHour / members)} per account on average` });
   return stats;
 }
 
-function poolCard(v, first) {
+function poolCard(v) {
   const f = v.forecast;
   const el = document.createElement("article");
   el.className = "panel pool";
   el.style.setProperty("--series", `var(--${v.provider})`);
   const members = f.accounts.length;
   const reporting = v.accounts.filter((a) => a.windows.length).length;
-  const membership = [`${members} in the ${windowLabel(v.window)} pool`];
+  const membership = [`${members} in the ${windowLabel(v.window)} pool`, `${reporting} reporting quota`];
   if (f.unknown.length) membership.push(`${f.unknown.length} without a ${windowLabel(v.window)} reading`);
   const off = v.accounts.filter((a) => a.status === "disabled" || a.excluded).length;
   if (off) membership.push(`${off} disabled or left out`);
   const stats = f.capacity > 0 ? poolStats(v) : [];
-  // Views are fetched a few ms apart; only a different span counts as a different range.
-  const ownRange = first !== v && Math.abs(new Date(first.from) - new Date(v.from)) + Math.abs(new Date(first.to) - new Date(v.to)) > 2 * HOUR;
   el.innerHTML = `
     <div class="pool-top">
-      <div class="pool-name">${providerIcon(v.provider)}<span>${esc(providerName(v.provider))}</span><span class="muted" title="${esc(membership.join(" · "))}">${v.accounts.length} account${v.accounts.length === 1 ? "" : "s"}${reporting < v.accounts.length ? ` · ${reporting} reporting` : ""}</span></div>
+      <div class="pool-name">${providerIcon(v.provider)}<span>${esc(providerName(v.provider))}</span><span class="muted" title="${esc(membership.join(" · "))}">${v.accounts.length} account${v.accounts.length === 1 ? "" : "s"}</span></div>
       <div data-slot="window"></div>
     </div>
     ${f.capacity > 0 ? `<div class="pool-head">
       <div class="hero"><span class="big">${pct(f.remaining, 0)}</span><span class="of">of ${pct(f.capacity, 0)}</span></div>
       <dl class="stats">${stats.map((s) => `<div title="${esc(s.title)}"><dt>${esc(s.k)}</dt><dd class="${s.bad ? "bad" : s.quiet ? "quiet" : ""}">${esc(s.v)}</dd></div>`).join("")}</dl>
     </div>
-    <div class="chart"><div class="tip"></div></div>` : `<div class="empty"><h3>No ${esc(windowLabel(v.window, true))} readings yet</h3>Quota appears after an account serves a request. Use Refresh quota on an account to read it now.</div>`}
-    ${ownRange ? `<div class="chart-note">${esc(rangeLabel(v.from, v.to))}</div>` : ""}`;
+    <div class="chart"><div class="tip"></div></div>` : `<div class="empty"><h3>No ${esc(windowLabel(v.window, true))} readings yet</h3>Quota appears after an account serves a request. Use Refresh quota on an account to read it now.</div>`}`;
   if (v.windows.length > 1) {
     const ws = seg(v.windows.map((w) => [w.name, windowLabel(w.name), w.accounts]), v.window, (w) => { state.windows[v.provider] = w; store.set("windows", JSON.stringify(state.windows)); loadQuota(); }, "Limit window");
     ws.classList.add("small");
@@ -650,6 +679,8 @@ function timeTicks(from, to) {
   return { ticks: out, daily };
 }
 
+const LABEL_W = 50; // a typical "+NN%" reset label, in px
+
 function poolChart(el, v) {
   const f = v.forecast;
   const drain = state.metric === "drain";
@@ -668,11 +699,15 @@ function poolChart(el, v) {
   const path = (pts) => pts.map((d, i) => (i ? "L" : "M") + x(d.t).toFixed(1) + "," + y(d.v).toFixed(1)).join("");
   const area = (pts) => `${path(pts)}L${x(pts[pts.length - 1].t).toFixed(1)},${y(0)}L${x(pts[0].t).toFixed(1)},${y(0)}Z`;
   const base = y(0);
+  // A projection that barely drains (only resets lift it) would fill a heavy
+  // block under a flat line; it gets a lighter wash.
+  const drained = proj.reduce((sum, d, i) => sum + (i ? Math.max(0, proj[i - 1].v - d.v) : 0), 0);
+  const flat = drained < max * 0.08;
 
   let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(providerName(v.provider))} pool ${drain ? "drain rate" : "remaining quota"}, recorded and projected">`;
   svg += `<defs>
     <linearGradient id="fill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--series)" stop-opacity="0.36"/><stop offset="1" stop-color="var(--series)" stop-opacity="0"/></linearGradient>
-    <linearGradient id="pfill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--series)" stop-opacity="0.16"/><stop offset="1" stop-color="var(--series)" stop-opacity="0"/></linearGradient>
+    <linearGradient id="pfill-${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--series)" style="stop-opacity: var(${flat ? "--pfill-flat" : "--pfill"})"/><stop offset="1" stop-color="var(--series)" stop-opacity="0"/></linearGradient>
     <pattern id="hatch-${id}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="8" stroke="var(--hatch)" stroke-width="2"/></pattern>
     <clipPath id="clip-${id}"><rect x="${m.l}" y="${m.t - 2}" width="${pw}" height="${ph + 4}"/></clipPath>
   </defs>`;
@@ -740,35 +775,46 @@ function poolChart(el, v) {
   svg += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${base}" stroke="var(--ink-2)" stroke-width="1" opacity="0"/><circle class="cdot" r="4" fill="var(--series)" stroke="var(--surface)" stroke-width="2" opacity="0"/>`;
   svg += `<rect class="hit" x="${m.l}" y="0" width="${pw}" height="${H}" fill="transparent"/>`;
 
-  // Every reset gets a label above its step. A label that would overlap one
-  // already placed drops below the line instead, then further down.
+  // Resets closer than ~1.5 label widths share one label (their sum) whose
+  // tooltip lists each, so every reset stays reachable. A label that would
+  // overlap one already placed drops below the step, right of its riser, with
+  // a faint leader line back to it.
+  const groups = [];
   if (!drain) {
-    const placed = [];
     f.resets.forEach((r, i) => {
       const t = new Date(r.t).getTime();
       if (r.delta < 1 || t < from || t > to) return;
-      const rx = x(t);
-      const after = (r.projected ? proj : rec).find((d) => d.t >= t);
-      const before = [...(r.projected ? proj : rec)].reverse().find((d) => d.t < t);
+      const g = groups[groups.length - 1], rx = x(t);
+      if (g && g.projected === r.projected && rx - g.x0 < 1.5 * LABEL_W) { g.idx.push(i); g.t1 = t; g.delta += r.delta; return; }
+      groups.push({ idx: [i], x0: rx, t0: t, t1: t, delta: r.delta, projected: r.projected });
+    });
+    const placed = [];
+    groups.forEach((g, gi) => {
+      const series = g.projected ? proj : rec;
+      const after = series.find((d) => d.t >= g.t1);
+      const before = [...series].reverse().find((d) => d.t < g.t0);
       const top = after ? y(after.v) : m.t;
-      const bottom = before ? y(before.v) : top;
-      const text = "+" + pct(r.delta, 0);
+      const low = Math.max(top, before ? y(before.v) : top);
+      const rx = x(g.t1);
+      // Three or more resets in one spot (a 5h pool across 14 days) read as a
+      // count; their summed gain would overstate any single refill.
+      const text = g.idx.length >= 3 ? `${g.idx.length} resets` : "+" + pct(g.delta, 0);
       const w = text.length * 8 + 10, h = 20;
-      const slots = [top - 12, Math.max(top, bottom) + 22, Math.max(top, bottom) + 44, Math.max(top, bottom) + 66];
-      // Above the step the label centres on it; below, it sits right of the riser.
-      // When the next reset's riser is within reach, the label sits left of its own
-      // riser, just under the step's low end (just over it near 0%), clear of the next riser.
-      const next = f.resets.slice(i + 1).find((n) => n.delta >= 1 && n.projected === r.projected);
-      const crowded = next && x(new Date(next.t).getTime()) - rx < w / 2 + 6;
-      let ly = slots[0], cx = rx;
-      if (crowded) { ly = bottom + 20 < base - 4 ? bottom + 20 : bottom - 22; cx = rx - w / 2 - 4; slots.length = 0; }
-      for (const [k, s] of slots.entries()) {
-        if (s - 14 < m.t - 26 || s > base - 4) continue;
-        ly = s; cx = k === 0 ? rx : rx + w / 2 + 4;
-        if (!placed.some((p) => Math.abs(p.x - cx) < (p.w + w) / 2 && Math.abs(p.y - s) < h)) break;
+      const inside = (cx) => Math.min(W - m.r - w / 2, Math.max(m.l + w / 2, cx));
+      // Candidates: above the step; else below it, right of the riser; else
+      // (near 0%, no room below) stacked higher, right of the riser.
+      const right = inside(rx + w / 2 + 8);
+      const slots = [[inside(rx), top - 12, top], [right, low + 24, low], [right, low + 46, low], [right, top - 34, top], [right, top - 56, top]]
+        .filter(([, sy]) => sy - 14 >= m.t - 26 && sy <= base - 4);
+      let [cx, ly, anchor] = slots[0] || [inside(rx), top - 12, top];
+      for (const slot of slots) {
+        [cx, ly, anchor] = slot;
+        if (!placed.some((p) => Math.abs(p.x - cx) < (p.w + w) / 2 && Math.abs(p.y - ly) < h)) break;
       }
       placed.push({ x: cx, y: ly, w });
-      svg += `<g class="rst" tabindex="0" data-i="${i}" role="button" aria-label="Reset ${esc(text)} ${esc(when(r.t))}"><rect x="${cx - w / 2}" y="${ly - 15}" width="${w}" height="${h}" rx="5" fill="transparent"/><text class="ann" x="${cx}" y="${ly}" text-anchor="middle" fill="${r.projected ? "var(--ink-2)" : "var(--ink)"}">${esc(text)}</text></g>`;
+      if (cx !== inside(rx) || ly !== top - 12) svg += `<line x1="${rx}" y1="${anchor}" x2="${cx - w / 2 + 2}" y2="${ly - 5}" stroke="var(--axis)" stroke-width="1"/>`;
+      const label = g.idx.length > 1 ? `${g.idx.length} resets, +${pct(g.delta, 0)} in total` : `Reset ${text} ${when(g.t0)}`;
+      svg += `<g class="rst" tabindex="0" data-g="${gi}" role="button" aria-label="${esc(label)}"><rect x="${cx - w / 2}" y="${ly - 15}" width="${w}" height="${h}" rx="5" fill="transparent"/><text class="ann" x="${cx}" y="${ly}" text-anchor="middle" fill="${g.projected ? "var(--ink-2)" : "var(--ink)"}">${esc(text)}</text></g>`;
     });
   }
   svg += `</svg>`;
@@ -776,8 +822,8 @@ function poolChart(el, v) {
   el.append(tip);
   const key = document.createElement("div");
   key.className = "chart-key";
-  const projNote = `Projected: each account drains at ${state.usage === "1" ? "its" : state.usage === "2" ? "double its" : "half its"} ${v.burn} burn and refills to 100% at each reset.` + (f.measured ? "" : " No burn is measured yet, so this assumes no further usage.");
-  key.innerHTML = `<b>Pool</b><span><i class="key-line"></i>Recorded</span><span title="${esc(projNote)}"><i class="key-line dash"></i>Projected${f.measured ? "" : " · assumes no further usage"}</span>`;
+  const projNote = `Projected: each account drains at ${state.usage === "1" ? "its" : state.usage === "2" ? "double its" : "half its"} ${v.burn} burn and refills to 100% at each reset.` + (f.measuredAccounts === f.accounts.length ? "" : f.measuredAccounts ? ` Only ${f.measuredAccounts} of ${f.accounts.length} accounts have a measured burn; the rest assume no further usage.` : " No burn is measured yet, so this assumes no further usage.");
+  key.innerHTML = `<b>Pool</b><span><i class="key-line"></i>Recorded</span><span title="${esc(projNote)}"><i class="key-line dash"></i>Projected${f.measuredAccounts === f.accounts.length ? "" : f.measuredAccounts ? " · partly assumes no further usage" : " · assumes no further usage"}</span>`;
   el.append(key);
   if (f.unknown.length) {
     const note = document.createElement("div");
@@ -800,6 +846,12 @@ function poolChart(el, v) {
     const rect = el.getBoundingClientRect();
     const sx = (e.clientX - rect.left) * (W / rect.width);
     const t = from + ((sx - m.l) / pw) * (to - from);
+    if (hs && t < hs) {
+      const px = Math.max(m.l, Math.min(m.l + pw, sx));
+      cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("opacity", "0.25"); dot.setAttribute("opacity", "0");
+      tip.innerHTML = `<div class="t">${esc(when(t))}</div><div class="line">No readings before ${esc(shortDate(hs))}, ${esc(new Date(hs).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</div>`;
+      return place(px * (rect.width / W), rect);
+    }
     let best = all[0];
     for (const d of all) if (Math.abs(d.t - t) < Math.abs(best.t - t)) best = d;
     const bx = x(best.t);
@@ -811,14 +863,19 @@ function poolChart(el, v) {
     place(bx * (rect.width / W), rect);
   });
   hit.addEventListener("pointerleave", hide);
-  const showReset = (g) => {
-    const r = f.resets[Number(g.dataset.i)];
+  const showReset = (el_) => {
+    const g = groups[Number(el_.dataset.g)];
+    const rs = g.idx.map((i) => f.resets[i]);
     const rect = el.getBoundingClientRect();
     cross.setAttribute("opacity", "0"); dot.setAttribute("opacity", "0");
-    tip.innerHTML = `<div class="t">${esc(when(r.t))} · ${r.projected ? "projected" : "recorded"}</div>` +
-      `<div class="big">+${pct(r.delta, 0)}</div><div class="line">${r.accounts.length} account${r.accounts.length === 1 ? "" : "s"} back to 100%</div>` +
-      `<div class="who-list">${r.accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`;
-    place(x(new Date(r.t).getTime()) * (rect.width / W), rect);
+    const kind = g.projected ? "projected" : "recorded";
+    tip.innerHTML = rs.length === 1
+      ? `<div class="t">${esc(when(rs[0].t))} · ${kind}</div><div class="big">+${pct(rs[0].delta, 0)}</div>` +
+        `<div class="line">${rs[0].accounts.length} account${rs[0].accounts.length === 1 ? "" : "s"} back to 100%</div>` +
+        `<div class="who-list">${rs[0].accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`
+      : `<div class="t">${rs.length} resets · ${kind}</div><div class="big">+${pct(g.delta, 0)}</div>` +
+        rs.map((r) => `<div class="who-list"><b>+${pct(r.delta, 0)}</b> · ${esc(when(r.t))}<br>${r.accounts.map((a) => esc(labelOf(v, a))).join("<br>")}</div>`).join("");
+    place(x(g.t1) * (rect.width / W), rect);
   };
   for (const g of el.querySelectorAll(".rst")) {
     g.addEventListener("pointerenter", () => showReset(g));
@@ -828,7 +885,9 @@ function poolChart(el, v) {
   }
 }
 
-const STATUS_ORDER = { active: 0, limited: 0, cooldown: 0, error: 1, disabled: 2 };
+// Rows read by state: reporting, never read, error, disabled. The server
+// already sorts by label and sort is stable, so labels stay in order per group.
+const rowRank = (a) => (a.status === "disabled" ? 3 : a.status === "error" ? 2 : a.windows.length ? 0 : 1);
 
 function accountsTable(v) {
   const wrap = document.createElement("div");
@@ -839,7 +898,7 @@ function accountsTable(v) {
   for (const a of v.accounts) for (const w of a.windows) if (!names.includes(w.name)) names.push(w.name);
   const fc = new Map(f.accounts.map((a) => [a.id, a]));
   const excluded = new Set(state.excluded[v.provider] || []);
-  const accounts = [...v.accounts].sort((a, b) => (STATUS_ORDER[a.status] ?? 1) - (STATUS_ORDER[b.status] ?? 1));
+  const accounts = [...v.accounts].sort((a, b) => rowRank(a) - rowRank(b));
   const disabled = accounts.filter((a) => a.status === "disabled");
   const shown = accounts.filter((a) => a.status !== "disabled");
   const openDisabled = !!state.openDisabled[v.provider];
@@ -872,9 +931,9 @@ function accountsTable(v) {
 
     const refreshing = a.refreshing || (v.refreshingAll && a.status !== "disabled");
     const st = STATUS[a.status] || STATUS.active;
-    let stateLine = "";
-    if (a.status === "error") stateLine = `<span class="st" style="color:var(--critical)" title="${esc(who(a.statusDetailRaw || ""))}">${esc(a.statusDetail || "Error")}</span>`;
-    else if (a.status !== "active") stateLine = `<span class="st" style="color:var(${st.color})">${esc(st.label)}</span>`;
+    // Errors get their own wrapping line so a narrow Account column never cuts them.
+    const errLine = a.status === "error" ? `<div class="err" title="${esc(who(a.statusDetailRaw || ""))}">${esc(a.statusDetail || "Error")}</div>` : "";
+    const stateLine = a.status !== "active" && a.status !== "error" ? `<span class="st" style="color:var(${st.color})">${esc(st.label)}</span>` : "";
     const meta = [`${providerIcon(v.provider)}<span>${esc(providerName(v.provider))}${a.plan ? " " + esc(a.plan) : ""}</span>`];
     if (stateLine) meta.push(stateLine);
     else meta.push(`<span title="${a.observedAt ? esc(when(a.observedAt)) : ""}">${a.observedAt ? "read " + esc(ago(a.observedAt)) : "never read"}</span>`);
@@ -882,10 +941,10 @@ function accountsTable(v) {
     return `<tr class="${a.excluded || a.status === "disabled" ? "out" : ""}">
       <td class="keep"><div class="who">${pick}<div style="min-width:0"><div class="name" title="${esc(who(a.email || a.displayLabel))}">${esc(who(a.displayLabel))}</div>
         <div class="meta">${meta.join("<span>·</span>")}</div>
-        ${a.refreshError ? `<div class="err" title="${esc(who(a.refreshErrorDetail || a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
+        ${errLine}${a.refreshError ? `<div class="err" title="${esc(who(a.refreshErrorDetail || a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
       ${winCells}
       <td>${runway}</td>
-      <td class="act keep">${a.status !== "disabled" ? `<button class="btn${refreshing ? " busy" : ""}" type="button" data-refresh="${esc(a.id)}" ${refreshing ? "disabled" : ""}>${REFRESH_ICON}${refreshing ? "Refreshing…" : "Refresh quota"}</button>` : ""}</td>
+      <td class="act keep">${a.status !== "disabled" ? `<button class="btn${refreshing ? " busy" : ""}" type="button" data-refresh="${esc(a.id)}" aria-label="${refreshing ? "Refreshing" : "Refresh quota for"} ${esc(who(a.displayLabel))}" ${refreshing ? "disabled" : ""}>${REFRESH_ICON}<span class="lbl">${refreshing ? "Refreshing…" : "Refresh quota"}</span></button>` : ""}</td>
     </tr>`;
   };
   const cols = names.length + 3;
@@ -901,7 +960,7 @@ function accountsTable(v) {
   if (f.nextReset) summary.push(`<span class="muted num-t">Next reset +${pct(f.nextReset.delta, 0)} · ${esc(dayTime(f.nextReset.t))}</span>`);
   wrap.innerHTML = `<div class="acct-head"><span class="name">${providerIcon(v.provider)}${esc(providerName(v.provider))} <span class="muted" style="font-weight:450">${v.accounts.length}</span></span>${summary.join("")}<span class="grow"></span>` +
     `<button class="btn" type="button" data-collapse aria-expanded="${!collapsed}">${collapsed ? "Expand ▾" : "Collapse ▴"}</button></div>` +
-    (collapsed ? "" : `<div class="acct-scroll"><table class="q"><thead><tr><th>Account</th>${names.map((n) => `<th>${esc(windowLabel(n, true))}</th>`).join("")}<th>Runway</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`);
+    (collapsed ? "" : `<div class="acct-scroll"><table class="q"><colgroup><col class="c-acct">${names.map(() => `<col class="c-lim">`).join("")}<col class="c-run"><col class="c-act"></colgroup><thead><tr><th>Account</th>${names.map((n) => `<th>${esc(windowLabel(n, true))}</th>`).join("")}<th>Runway</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`);
   wrap.onclick = (e) => {
     const b = e.target.closest("button[data-refresh]");
     if (b) return refresh({ authID: b.dataset.refresh });
@@ -1120,10 +1179,11 @@ function render() {
 }
 function renderSub() {
   const sub = $("sub");
-  if (state.error) { sub.className = "sub stale"; sub.innerHTML = `<span class="dot"></span>Last update failed · retrying`; return; }
-  if (!state.fetchedAt) return;
-  sub.className = "sub";
-  sub.innerHTML = `<span class="dot"></span>Updated ${ago(state.fetchedAt)} · local only`;
+  const text = state.error ? "Last update failed · retrying" : state.fetchedAt ? `Updated ${ago(state.fetchedAt)} · local only` : "";
+  if (!text) return;
+  sub.className = state.error ? "sub stale" : "sub";
+  sub.title = text;
+  sub.setAttribute("aria-label", text);
 }
 
 let controller = null;
@@ -1152,7 +1212,12 @@ async function run(task) {
 }
 function loadQuota() {
   return run(async (signal) => {
-    const views = await Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
+    const fetchAll = () => Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
+    let views = await fetchAll();
+    // Every visible pool shows one range: laid out for the longest window on
+    // screen, so the nav row describes them all and one click moves them alike.
+    const need = Math.max(0, ...views.filter((v) => v.accounts.length).map((v) => v.windowMinutes));
+    if (need !== state.viewWindow) { state.viewWindow = need; views = await fetchAll(); }
     for (const v of views) state.quota[v.provider] = v;
   });
 }

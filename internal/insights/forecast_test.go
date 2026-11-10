@@ -250,10 +250,10 @@ func TestForecastMeasuredBurn(t *testing.T) {
 			t.Errorf("%s measured = %v, want %v", a.ID, a.Measured, want[a.ID])
 		}
 	}
-	if !f.Measured || !f.HorizonEnd.Equal(testNow.Add(14*24*time.Hour)) {
-		t.Errorf("pool measured %v horizon end %v", f.Measured, f.HorizonEnd)
+	if f.MeasuredAccounts != 2 || len(f.Accounts) != 3 || !f.HorizonEnd.Equal(testNow.Add(14*24*time.Hour)) {
+		t.Errorf("pool measured %d of %d, horizon end %v; want 2 of 3 (partial)", f.MeasuredAccounts, len(f.Accounts), f.HorizonEnd)
 	}
-	if only := forecastAt([]AccountSeries{{ID: "fresh", Observations: []QuotaObservation{obs("fresh", testNow.Add(-30*time.Minute), 10, reset)}}}, 3*time.Hour, 1); only.Measured {
-		t.Errorf("pool with one fresh reading is measured")
+	if only := forecastAt([]AccountSeries{{ID: "fresh", Observations: []QuotaObservation{obs("fresh", testNow.Add(-30*time.Minute), 10, reset)}}}, 3*time.Hour, 1); only.MeasuredAccounts != 0 {
+		t.Errorf("pool with one fresh reading has %d measured accounts", only.MeasuredAccounts)
 	}
 }

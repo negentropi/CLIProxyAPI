@@ -83,8 +83,9 @@ type PoolForecast struct {
 	Unknown        []string          `json:"unknown"`
 	HorizonSeconds int64             `json:"horizonSeconds"`
 	HorizonEnd     time.Time         `json:"horizonEnd"`
-	// Measured is true when at least one account's burn is measured.
-	Measured bool `json:"measured"`
+	// MeasuredAccounts counts pool accounts whose burn is measured; compare it
+	// with len(Accounts) to tell a full, partial, or missing burn history.
+	MeasuredAccounts int `json:"measuredAccounts"`
 }
 
 const (
@@ -340,7 +341,9 @@ func Forecast(in ForecastInput) PoolForecast {
 		out.Remaining += m.r0
 		out.BurnPerHour += m.burn
 		af := AccountForecast{ID: m.id, Remaining: m.r0, BurnPerHour: m.burn, ObservedAt: m.obs[len(m.obs)-1].T, Measured: m.measured(in.Burn)}
-		out.Measured = out.Measured || af.Measured
+		if af.Measured {
+			out.MeasuredAccounts++
+		}
 		if !m.reset.IsZero() {
 			r := m.reset
 			af.NextReset = &r
