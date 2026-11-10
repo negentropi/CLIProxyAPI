@@ -95,6 +95,17 @@ func TestNormalizeQuotaCodex(t *testing.T) {
 	}
 }
 
+// Model-specific weekly claims other than the known ones still count as weekly
+// windows, so they get a column and can be pooled.
+func TestNormalizeQuotaClaudeModelWeeklyClaim(t *testing.T) {
+	quota := normalizeQuota("claude", coreauth.QuotaState{Signals: map[string]string{
+		"Anthropic-Ratelimit-Unified-7d_sonnet_4-Utilization": "0.25",
+	}})
+	if len(quota.Windows) != 1 || quota.Windows[0].Name != "weekly sonnet 4" || quota.Windows[0].WindowMinutes != week {
+		t.Fatalf("windows = %+v, want one 7-day \"weekly sonnet 4\" window", quota.Windows)
+	}
+}
+
 func TestNormalizeQuotaWithoutSignals(t *testing.T) {
 	quota := normalizeQuota("claude", coreauth.QuotaState{})
 	if quota.Windows == nil || len(quota.Windows) != 0 || quota.Status != "" || quota.ObservedAt != nil {

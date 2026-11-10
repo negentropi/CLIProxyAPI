@@ -234,3 +234,26 @@ func TestForecastStaleReadingWithoutResetTime(t *testing.T) {
 		t.Errorf("burn %v, want %v (2%% over 6h)", f.BurnPerHour, want)
 	}
 }
+
+// Burn is measured only once readings cover the burn window; one fresh reading
+// says nothing about burn, while old history with no change means idle.
+func TestForecastMeasuredBurn(t *testing.T) {
+	reset := testNow.Add(48 * time.Hour)
+	f := forecastAt([]AccountSeries{
+		{ID: "fresh", Observations: []QuotaObservation{obs("fresh", testNow.Add(-30*time.Minute), 10, reset)}},
+		{ID: "two", Observations: []QuotaObservation{obs("two", testNow.Add(-30*time.Minute), 10, reset), obs("two", testNow.Add(-5*time.Minute), 12, reset)}},
+		{ID: "old", Observations: []QuotaObservation{obs("old", testNow.Add(-5*time.Hour), 10, reset)}},
+	}, 3*time.Hour, 1)
+	want := map[string]bool{"fresh": false, "two": true, "old": true}
+	for _, a := range f.Accounts {
+		if a.Measured != want[a.ID] {
+			t.Errorf("%s measured = %v, want %v", a.ID, a.Measured, want[a.ID])
+		}
+	}
+	if !f.Measured || !f.HorizonEnd.Equal(testNow.Add(14*24*time.Hour)) {
+		t.Errorf("pool measured %v horizon end %v", f.Measured, f.HorizonEnd)
+	}
+	if only := forecastAt([]AccountSeries{{ID: "fresh", Observations: []QuotaObservation{obs("fresh", testNow.Add(-30*time.Minute), 10, reset)}}}, 3*time.Hour, 1); only.Measured {
+		t.Errorf("pool with one fresh reading is measured")
+	}
+}

@@ -58,6 +58,10 @@ type AccountForecast struct {
 	EmptyAt     *time.Time `json:"emptyAt,omitempty"`
 	NextReset   *time.Time `json:"nextReset,omitempty"`
 	ObservedAt  time.Time  `json:"observedAt"`
+	// Measured is false when the readings cannot show the burn window yet:
+	// history starts inside it and holds fewer than two readings there, so a
+	// zero burn would only mean "not enough history", not "idle".
+	Measured bool `json:"measured"`
 }
 
 // PoolForecast is the recorded and projected remaining capacity of a pool of
@@ -78,6 +82,9 @@ type PoolForecast struct {
 	Accounts       []AccountForecast `json:"accounts"`
 	Unknown        []string          `json:"unknown"`
 	HorizonSeconds int64             `json:"horizonSeconds"`
+	HorizonEnd     time.Time         `json:"horizonEnd"`
+	// Measured is true when at least one account's burn is measured.
+	Measured bool `json:"measured"`
 }
 
 const (
@@ -118,6 +125,22 @@ func newAccountModel(series AccountSeries, in ForecastInput) *accountModel {
 		}
 	}
 	return a
+}
+
+// measured reports whether the readings cover the burn window ending now:
+// history starts at or before it, or at least two readings fall inside it.
+func (a *accountModel) measured(burn time.Duration) bool {
+	from := a.now.Add(-burn)
+	if !a.obs[0].T.After(from) {
+		return true
+	}
+	inside := 0
+	for _, o := range a.obs {
+		if !o.T.After(a.now) {
+			inside++
+		}
+	}
+	return inside >= 2
 }
 
 // heldAt returns the observation step-held at t and whether its reset has
@@ -288,7 +311,7 @@ func Forecast(in ForecastInput) PoolForecast {
 	out := PoolForecast{
 		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Resets: []ResetEvent{},
 		Accounts: []AccountForecast{}, Unknown: []string{},
-		HorizonSeconds: int64(in.Horizon.Seconds()),
+		HorizonSeconds: int64(in.Horizon.Seconds()), HorizonEnd: in.Now.Add(in.Horizon).UTC(),
 	}
 	if in.Burn <= 0 {
 		in.Burn = 3 * time.Hour
@@ -316,7 +339,8 @@ func Forecast(in ForecastInput) PoolForecast {
 	for _, m := range models {
 		out.Remaining += m.r0
 		out.BurnPerHour += m.burn
-		af := AccountForecast{ID: m.id, Remaining: m.r0, BurnPerHour: m.burn, ObservedAt: m.obs[len(m.obs)-1].T}
+		af := AccountForecast{ID: m.id, Remaining: m.r0, BurnPerHour: m.burn, ObservedAt: m.obs[len(m.obs)-1].T, Measured: m.measured(in.Burn)}
+		out.Measured = out.Measured || af.Measured
 		if !m.reset.IsZero() {
 			r := m.reset
 			af.NextReset = &r

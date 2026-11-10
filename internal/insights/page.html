@@ -395,13 +395,7 @@ function quotaURL(p) {
   const qs = new URLSearchParams({ provider: p, burn: state.burn, usage: state.usage });
   if (state.windows[p]) qs.set("window", state.windows[p]);
   if ((state.excluded[p] || []).length) qs.set("exclude", state.excluded[p].join(","));
-  const prev = state.quota[p];
-  if (state.offset !== 0 && prev) {
-    const span = new Date(prev.to) - new Date(prev.from);
-    const from = Date.now() - span * 4 / 7 + state.offset * span;
-    qs.set("from", Math.floor(from / 1000));
-    qs.set("to", Math.floor((from + span) / 1000));
-  }
+  if (state.offset !== 0) qs.set("offset", state.offset);
   return "/insights/api/quota?" + qs;
 }
 
@@ -430,7 +424,7 @@ function poolCard(v) {
   if (f.capacity > 0) {
     tiles.push(tile("Pool empty", f.poolEmptyAt ? until(f.poolEmptyAt) : "Not soon", f.poolEmptyAt ? when(f.poolEmptyAt) : `no time in the next ${Math.round(f.horizonSeconds / 86400)} days with every account at 0`, !!f.poolEmptyAt && new Date(f.poolEmptyAt) - now < DAY));
     const first = f.firstEmptyID ? v.accounts.find((a) => a.id === f.firstEmptyID) : null;
-    tiles.push(tile("First account empty", f.firstEmptyAt ? until(f.firstEmptyAt) : "None", f.firstEmptyAt ? `${who(first ? first.label : f.firstEmptyID)} · ${when(f.firstEmptyAt)}` : `none in the next ${Math.round(f.horizonSeconds / 86400)} days`, !!f.firstEmptyAt && new Date(f.firstEmptyAt) - now < 6 * HOUR));
+    tiles.push(tile("First account empty", f.firstEmptyAt ? until(f.firstEmptyAt) : "None", f.firstEmptyAt ? `${who(first ? first.displayLabel : f.firstEmptyID)} · ${when(f.firstEmptyAt)}` : `none in the next ${Math.round(f.horizonSeconds / 86400)} days`, !!f.firstEmptyAt && new Date(f.firstEmptyAt) - now < 6 * HOUR));
     tiles.push(tile("Next reset", f.nextReset ? `+${pct(f.nextReset.delta, 0)} ${until(f.nextReset.t)}` : "None", f.nextReset ? `${when(f.nextReset.t)} · ${f.nextReset.accounts.length} account${f.nextReset.accounts.length === 1 ? "" : "s"}` : "no reset time reported", false));
     tiles.push(tile(`Burn, last ${v.burn}`, rate(f.burnPerHour), f.burnPerHour > 0 ? `${pct(f.burnPerHour / members * 1, 1)}/h per account on average` : "no usage in this window", false));
   }
@@ -618,7 +612,7 @@ function accountsTable(v) {
     const canRefresh = a.status !== "disabled";
     const inPoolBox = a.status === "disabled" ? "" : `<input type="checkbox" data-pool="${esc(a.id)}" ${excluded.has(a.id) ? "" : "checked"} title="Count this account in the pool" aria-label="Count in pool">`;
     return `<tr class="${a.excluded || a.status === "disabled" ? "out" : ""}">
-      <td class="keep"><div class="who">${inPoolBox}<div style="min-width:0"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div>
+      <td class="keep"><div class="who">${inPoolBox}<div style="min-width:0"><div class="name" title="${esc(who(a.email || a.displayLabel))}">${esc(who(a.displayLabel))}</div>
         <div class="meta">${statusPill(a)}${a.plan ? `<span>${esc(a.plan)}</span>` : ""}<span title="${a.observedAt ? esc(when(a.observedAt)) : ""}">${a.observedAt ? "read " + ago(a.observedAt) : "never read"}</span></div>
         ${a.refreshError ? `<div class="err" title="${esc(who(a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
       ${winCells}

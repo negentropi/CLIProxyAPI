@@ -89,10 +89,10 @@ func claudeWindows(signals map[string]string) ([]QuotaWindow, QuotaStatus) {
 		if reset, ok := parseEpoch(signals[claudeUnifiedPrefix+claim+"-reset"]); ok {
 			window.ResetsAt = &reset
 		}
-		switch claim {
-		case "5h":
+		switch {
+		case claim == "5h":
 			window.WindowMinutes = 300
-		case "7d", "7d_oi":
+		case claim == "7d" || strings.HasPrefix(claim, "7d_"):
 			window.WindowMinutes = 7 * 24 * 60
 		}
 		windows = append(windows, window)
@@ -110,6 +110,9 @@ func claudeWindows(signals map[string]string) ([]QuotaWindow, QuotaStatus) {
 	return windows, status
 }
 
+// claudeClaimName names a unified-ratelimit claim. Names are persisted with each
+// reading, so they stay stable; the page turns them into display labels.
+// Model-specific weekly claims ("7d_<model>") become "weekly <model>".
 func claudeClaimName(claim string) string {
 	switch claim {
 	case "5h":
@@ -118,9 +121,11 @@ func claudeClaimName(claim string) string {
 		return "weekly"
 	case "7d_oi":
 		return "weekly fable"
-	default:
-		return claim
 	}
+	if model, ok := strings.CutPrefix(claim, "7d_"); ok && model != "" {
+		return "weekly " + strings.ReplaceAll(model, "_", " ")
+	}
+	return claim
 }
 
 func codexWindows(signals map[string]string, observedAt time.Time) ([]QuotaWindow, QuotaStatus) {

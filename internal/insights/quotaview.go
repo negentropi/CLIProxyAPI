@@ -1,6 +1,8 @@
 package insights
 
 import (
+	"cmp"
+	"encoding/json"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,7 +14,8 @@ import (
 
 const (
 	forecastHorizon = 14 * 24 * time.Hour
-	maxViewSpan     = 31 * 24 * time.Hour
+	// maxViewOffset bounds how many chart spans the page can page back or ahead.
+	maxViewOffset = 104
 )
 
 var burnWindows = map[string]time.Duration{"1h": time.Hour, "3h": 3 * time.Hour, "6h": 6 * time.Hour}
@@ -25,8 +28,9 @@ type QuotaQuery struct {
 	Window   string
 	Burn     string
 	Usage    string
-	From, To time.Time
-	Exclude  map[string]bool
+	// Offset pages the chart by whole spans: -1 is the span before the default view.
+	Offset  int
+	Exclude map[string]bool
 }
 
 // parseQuotaQuery falls back to defaults for anything missing or unknown.
@@ -44,10 +48,8 @@ func parseQuotaQuery(get func(string) string) QuotaQuery {
 	if _, ok := usageMultipliers[q.Usage]; !ok {
 		q.Usage = "1"
 	}
-	if from, errFrom := strconv.ParseInt(get("from"), 10, 64); errFrom == nil {
-		if to, errTo := strconv.ParseInt(get("to"), 10, 64); errTo == nil && to > from {
-			q.From, q.To = time.Unix(from, 0).UTC(), time.Unix(to, 0).UTC()
-		}
+	if offset, err := strconv.Atoi(get("offset")); err == nil {
+		q.Offset = min(max(offset, -maxViewOffset), maxViewOffset)
 	}
 	for _, id := range strings.Split(get("exclude"), ",") {
 		if id = strings.TrimSpace(id); id != "" {
@@ -68,6 +70,7 @@ type QuotaView struct {
 	Windows       []WindowKind    `json:"windows"`
 	Burn          string          `json:"burn"`
 	Usage         string          `json:"usage"`
+	Offset        int             `json:"offset"`
 	From          time.Time       `json:"from"`
 	To            time.Time       `json:"to"`
 	Forecast      PoolForecast    `json:"forecast"`
@@ -86,18 +89,24 @@ type WindowKind struct {
 	Accounts      int    `json:"accounts"`
 }
 
-// QuotaAccount is one row of the accounts table.
+// QuotaAccount is one row of the accounts table. DisplayLabel is the label the
+// operator gave the account, else its email (the page masks emails), else its ID.
+// Errors carry a short readable message plus the raw text as detail.
 type QuotaAccount struct {
-	ID         string          `json:"id"`
-	Label      string          `json:"label"`
-	Status     string          `json:"status"`
-	Plan       string          `json:"plan,omitempty"`
-	InPool     bool            `json:"inPool"`
-	Excluded   bool            `json:"excluded"`
-	ObservedAt *time.Time      `json:"observedAt,omitempty"`
-	Windows    []AccountWindow `json:"windows"`
-	Refreshing bool            `json:"refreshing"`
-	RefreshErr string          `json:"refreshError,omitempty"`
+	ID                 string          `json:"id"`
+	DisplayLabel       string          `json:"displayLabel"`
+	Email              string          `json:"email,omitempty"`
+	Status             string          `json:"status"`
+	StatusDetail       string          `json:"statusDetail,omitempty"`
+	StatusDetailRaw    string          `json:"statusDetailRaw,omitempty"`
+	Plan               string          `json:"plan,omitempty"`
+	InPool             bool            `json:"inPool"`
+	Excluded           bool            `json:"excluded"`
+	ObservedAt         *time.Time      `json:"observedAt,omitempty"`
+	Windows            []AccountWindow `json:"windows"`
+	Refreshing         bool            `json:"refreshing"`
+	RefreshError       string          `json:"refreshError,omitempty"`
+	RefreshErrorDetail string          `json:"refreshErrorDetail,omitempty"`
 }
 
 // AccountWindow is the latest reading of one window. ResetPassed means the
@@ -136,17 +145,16 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 	}
 	view.RefreshingAll = refresh.sweeping[view.Provider]
 	members := byProvider[view.Provider]
-	sort.Slice(members, func(i, j int) bool { return accountLabel(members[i]) < accountLabel(members[j]) })
+	sort.Slice(members, func(i, j int) bool { return displayLabel(members[i]) < displayLabel(members[j]) })
 
 	series := s.quotaSeries(view.Provider)
 	view.Windows = windowKinds(series)
 	view.Window, view.WindowMinutes = pickWindow(view.Windows, q.Window)
 
-	view.From, view.To = q.From, q.To
-	if view.From.IsZero() || view.To.Sub(view.From) > maxViewSpan {
-		span := viewSpan(view.WindowMinutes)
-		view.From, view.To = now.Add(-span*4/7).UTC(), now.Add(span*3/7).UTC()
-	}
+	span, past := viewSpan(view.WindowMinutes)
+	view.Offset = q.Offset
+	view.From = now.Add(-past + time.Duration(q.Offset)*span).UTC()
+	view.To = view.From.Add(span)
 
 	in := ForecastInput{
 		Now: now, From: view.From, To: view.To, Burn: burnWindows[q.Burn],
@@ -155,10 +163,20 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 	for _, a := range members {
 		quota := normalizeQuota(view.Provider, a.Quota)
 		row := QuotaAccount{
-			ID: a.ID, Label: accountLabel(a), Plan: quota.Plan, Windows: []AccountWindow{},
-			Excluded: q.Exclude[a.ID], Refreshing: refresh.inflight[a.ID], RefreshErr: refresh.errors[a.ID],
+			ID: a.ID, DisplayLabel: displayLabel(a), Plan: quota.Plan, Windows: []AccountWindow{},
+			Excluded: q.Exclude[a.ID], Refreshing: refresh.inflight[a.ID],
 		}
-		row.Status, _, _ = accountStatus(a, quota, now)
+		if kind, email := a.AccountInfo(); kind == "oauth" {
+			row.Email = email
+		}
+		var detail string
+		row.Status, detail, _ = accountStatus(a, quota, now)
+		if row.Status == "error" {
+			row.StatusDetail, row.StatusDetailRaw = readableError(detail), detail
+		}
+		if raw := refresh.errors[a.ID]; raw != "" {
+			row.RefreshError, row.RefreshErrorDetail = readableError(raw), raw
+		}
 		for _, w := range sortedWindowNames(series[a.ID]) {
 			obs := series[a.ID][w]
 			last := obs[len(obs)-1]
@@ -238,10 +256,14 @@ func sortedWindowNames(windows map[string][]QuotaObservation) []string {
 	return names
 }
 
-// viewSpan is the default chart width: one window period, between one and seven days.
-func viewSpan(windowMinutes int) time.Duration {
-	span := time.Duration(windowMinutes) * time.Minute
-	return min(max(span, 24*time.Hour), 7*24*time.Hour)
+// viewSpan is the default chart: its width and how much of it lies before now.
+// A day-scale window shows 14 days with now 3 days in, so the chart is mostly
+// forecast and several resets fit; a shorter window shows 2 days, now at 25%.
+func viewSpan(windowMinutes int) (span, past time.Duration) {
+	if time.Duration(windowMinutes)*time.Minute >= 24*time.Hour {
+		return 14 * 24 * time.Hour, 3 * 24 * time.Hour
+	}
+	return 48 * time.Hour, 12 * time.Hour
 }
 
 // seedFromAuth records the quota snapshot an auth already holds, so accounts
@@ -255,4 +277,61 @@ func (s *Store) seedFromAuth(auths []*coreauth.Auth) {
 		readings := readingsOf(a.ID, provider, normalizeQuota(provider, a.Quota), a.Quota.ObservedAt)
 		s.record(readings)
 	}
+}
+
+// errorKinds maps an upstream error type or code to what the operator should do.
+var errorKinds = map[string]string{
+	"authentication_error": "Login expired — re-login",
+	"invalid_grant":        "Login expired — re-login",
+	"invalid_token":        "Login expired — re-login",
+	"token_expired":        "Login expired — re-login",
+	"unauthorized":         "Login expired — re-login",
+	"permission_error":     "No access — check the account's plan",
+	"rate_limit_error":     "Rate limited — try again later",
+	"overloaded_error":     "Upstream overloaded — try again later",
+}
+
+// readableError turns a raw upstream error, often "...: {json envelope}", into a
+// short message. Anthropic ({"error":{"type","message"}}), OAuth
+// ({"error":"invalid_grant","error_description"}) and OpenAI-style envelopes
+// are understood; anything else comes back trimmed as is.
+func readableError(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var kind, message string
+	if i := strings.IndexByte(raw, '{'); i >= 0 {
+		var env struct {
+			Error       json.RawMessage `json:"error"`
+			Description string          `json:"error_description"`
+			Message     string          `json:"message"`
+			Detail      string          `json:"detail"`
+		}
+		if json.NewDecoder(strings.NewReader(raw[i:])).Decode(&env) == nil {
+			var inner struct {
+				Type    string `json:"type"`
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			}
+			if json.Unmarshal(env.Error, &kind) != nil && json.Unmarshal(env.Error, &inner) == nil {
+				kind, message = inner.Type, inner.Message
+				if kind == "" {
+					kind = inner.Code
+				}
+			}
+			message = cmp.Or(message, env.Description, env.Message, env.Detail)
+		}
+	}
+	if friendly, ok := errorKinds[strings.ToLower(kind)]; ok {
+		return friendly
+	}
+	lower := strings.ToLower(raw)
+	if strings.Contains(lower, "status 401") || strings.Contains(lower, "invalid_grant") || strings.Contains(lower, "invalid grant") {
+		return errorKinds["authentication_error"]
+	}
+	if message != "" {
+		return truncate(message)
+	}
+	return truncate(raw)
 }

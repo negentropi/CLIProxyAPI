@@ -267,6 +267,27 @@ func accountLabel(a *coreauth.Auth) string {
 	return a.ID
 }
 
+// displayLabel is the name the quota table shows: a label the operator set,
+// else the OAuth email, else the auth ID. The file watcher fills Auth.Label
+// with the email or provider name and drops the auth file's "label" field, so
+// that field is read from metadata first. Labels that only repeat the email,
+// file name, or provider are not the operator's own.
+func displayLabel(a *coreauth.Auth) string {
+	metaLabel, _ := a.Metadata["label"].(string)
+	for _, label := range []string{metaLabel, a.Label} {
+		label = strings.TrimSpace(label)
+		if label == "" || strings.Contains(label, "@") || strings.HasSuffix(strings.ToLower(label), ".json") ||
+			label == a.ID || label == a.FileName || strings.EqualFold(label, a.Provider) {
+			continue
+		}
+		return label
+	}
+	if kind, email := a.AccountInfo(); kind == "oauth" && email != "" {
+		return email
+	}
+	return a.ID
+}
+
 const maxStatusDetail = 160
 
 func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (string, string, *time.Time) {
