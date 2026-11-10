@@ -679,3 +679,44 @@ func (m *Manager) executeStreamWithModelPool(ctx context.Context, executor Provi
 	}
 	return nil, preferredExecutionAttemptError(lastErr, upstreamErr)
 }
+
+// verificationStoppedAtTokenLimit reports whether a verification response was
+// cut off only by its own tiny output budget. The minimal verify prompt caps
+// output at 16 tokens and Claude usually answers longer, so the upstream ends
+// with incomplete reason max_output_tokens (or stop_reason max_tokens). That
+// still proves the credential works and must count as a completed check.
+func verificationStoppedAtTokenLimit(payload []byte) bool {
+	for _, rawLine := range bytes.Split(payload, []byte("\n")) {
+		data := bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(rawLine), []byte("data:")))
+		if len(data) < 2 || data[0] != '{' {
+			continue
+		}
+		var obj struct {
+			Error             any `json:"error"`
+			IncompleteDetails *struct {
+				Reason string `json:"reason"`
+			} `json:"incomplete_details"`
+			Response *struct {
+				Error             any `json:"error"`
+				IncompleteDetails *struct {
+					Reason string `json:"reason"`
+				} `json:"incomplete_details"`
+			} `json:"response"`
+			Delta *struct {
+				StopReason string `json:"stop_reason"`
+			} `json:"delta"`
+		}
+		if json.Unmarshal(data, &obj) != nil || obj.Error != nil {
+			continue
+		}
+		switch {
+		case obj.Response != nil && obj.Response.Error == nil && obj.Response.IncompleteDetails != nil && obj.Response.IncompleteDetails.Reason == "max_output_tokens":
+			return true
+		case obj.IncompleteDetails != nil && obj.IncompleteDetails.Reason == "max_output_tokens":
+			return true
+		case obj.Delta != nil && obj.Delta.StopReason == "max_tokens":
+			return true
+		}
+	}
+	return false
+}
