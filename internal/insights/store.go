@@ -1,8 +1,10 @@
-// Package insights keeps per-account usage history for the local /insights page.
+// Package insights keeps per-account usage and quota history for the local
+// /insights page.
 //
 // Every usage record becomes one JSON line in <config dir>/usage/YYYY-MM.jsonl
-// and one increment of an hourly bucket in memory. The buckets are the only
-// aggregation structure; every query reads them.
+// and one increment of an hourly bucket in memory. Quota readings carried on
+// the record's response headers go to usage/quota-YYYY-MM.jsonl, one line per
+// change, and into a per-account, per-window time series.
 package insights
 
 import (
@@ -11,13 +13,16 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	coreusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	log "github.com/sirupsen/logrus"
 )
@@ -41,6 +46,17 @@ type event struct {
 	CacheWrite int64     `json:"cacheWrite,omitempty"`
 	LatencyMs  int64     `json:"latencyMs,omitempty"`
 	Failed     bool      `json:"failed,omitempty"`
+}
+
+// entry is what the writer persists for one usage record.
+type entry struct {
+	usage event
+	quota []QuotaObservation
+}
+
+type seriesKey struct {
+	AuthID string
+	Window string
 }
 
 type bucketKey struct {
@@ -96,13 +112,14 @@ type Store struct {
 
 	mu        sync.RWMutex
 	buckets   map[bucketKey]*counters
+	quota     map[seriesKey][]QuotaObservation
 	lastUsed  map[string]time.Time
 	providers map[string]string
 	prunedAt  int64
 
 	loading   atomic.Bool
 	dropped   atomic.Int64
-	events    chan event
+	events    chan entry
 	quit      chan struct{}
 	done      chan struct{}
 	closeOnce sync.Once
@@ -119,9 +136,10 @@ func newStore(dir string, now func() time.Time) *Store {
 		dir:       dir,
 		now:       now,
 		buckets:   make(map[bucketKey]*counters),
+		quota:     make(map[seriesKey][]QuotaObservation),
 		lastUsed:  make(map[string]time.Time),
 		providers: make(map[string]string),
-		events:    make(chan event, eventBuffer),
+		events:    make(chan entry, eventBuffer),
 		quit:      make(chan struct{}),
 		done:      make(chan struct{}),
 	}
@@ -135,16 +153,18 @@ func (s *Store) HandleUsage(_ context.Context, record coreusage.Record) {
 	if s == nil {
 		return
 	}
-	ev, ok := eventFromRecord(record, s.now())
+	now := s.now()
+	ev, ok := eventFromRecord(record, now)
 	if !ok {
 		return
 	}
 	s.aggregate(ev)
+	changed := s.observe(observationsFromHeaders(ev.AuthID, ev.Provider, record.ResponseHeaders, now))
 	if s.dir == "" {
 		return
 	}
 	select {
-	case s.events <- ev:
+	case s.events <- entry{usage: ev, quota: changed}:
 	default:
 		if n := s.dropped.Add(1); n == 1 || n%1000 == 0 {
 			log.Warnf("insights: usage event buffer full; %d events kept in memory but not persisted", n)
@@ -216,7 +236,83 @@ func (s *Store) aggregate(ev event) {
 	s.pruneLocked()
 }
 
-// pruneLocked drops buckets past retention at most once per hour.
+// observationsFromHeaders reads the quota windows on one upstream response.
+func observationsFromHeaders(authID, provider string, headers http.Header, now time.Time) []QuotaObservation {
+	if len(headers) == 0 || !coreauth.ProviderSupportsQuotaObservation(provider) {
+		return nil
+	}
+	signals := make(map[string]string)
+	for key, values := range headers {
+		lower := strings.ToLower(key)
+		if len(values) > 0 && (strings.HasPrefix(lower, claudeUnifiedPrefix) || strings.HasPrefix(lower, "x-codex-")) {
+			signals[lower] = values[len(values)-1]
+		}
+	}
+	quota := normalizeQuota(provider, coreauth.QuotaState{Signals: signals, ObservedAt: now})
+	out := make([]QuotaObservation, 0, len(quota.Windows))
+	for _, w := range quota.Windows {
+		out = append(out, QuotaObservation{
+			T: now.UTC(), AuthID: authID, Provider: provider, Window: w.Name,
+			WindowMinutes: w.WindowMinutes, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt,
+		})
+	}
+	return out
+}
+
+// observe adds readings that differ from the latest one of their series and
+// returns those, so only changes are persisted.
+func (s *Store) observe(readings []QuotaObservation) []QuotaObservation {
+	if len(readings) == 0 {
+		return nil
+	}
+	var changed []QuotaObservation
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range readings {
+		key := seriesKey{AuthID: o.AuthID, Window: o.Window}
+		series := s.quota[key]
+		// Loading history can interleave with live readings, so insert in time order.
+		i := sort.Search(len(series), func(i int) bool { return series[i].T.After(o.T) })
+		if i > 0 && sameReading(series[i-1], o) {
+			continue
+		}
+		series = append(series, QuotaObservation{})
+		copy(series[i+1:], series[i:])
+		series[i] = o
+		s.quota[key] = series
+		changed = append(changed, o)
+		if o.Provider != "" {
+			s.providers[o.AuthID] = o.Provider
+		}
+	}
+	return changed
+}
+
+func sameReading(a, b QuotaObservation) bool {
+	if a.UsedPercent != b.UsedPercent || (a.ResetsAt == nil) != (b.ResetsAt == nil) {
+		return false
+	}
+	return a.ResetsAt == nil || absDuration(a.ResetsAt.Sub(*b.ResetsAt)) < resetTolerance
+}
+
+// quotaSeries copies every series of provider, keyed by account then window.
+func (s *Store) quotaSeries(provider string) map[string]map[string][]QuotaObservation {
+	out := make(map[string]map[string][]QuotaObservation)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for key, series := range s.quota {
+		if len(series) == 0 || (provider != "" && series[0].Provider != provider) {
+			continue
+		}
+		if out[key.AuthID] == nil {
+			out[key.AuthID] = make(map[string][]QuotaObservation)
+		}
+		out[key.AuthID][key.Window] = append([]QuotaObservation(nil), series...)
+	}
+	return out
+}
+
+// pruneLocked drops buckets and quota readings past retention at most once per hour.
 func (s *Store) pruneLocked() {
 	nowHour := s.now().Unix() / 3600
 	if nowHour == s.prunedAt {
@@ -227,6 +323,15 @@ func (s *Store) pruneLocked() {
 	for key := range s.buckets {
 		if key.Hour < cutoff {
 			delete(s.buckets, key)
+		}
+	}
+	cutoffTime := time.Unix(cutoff, 0)
+	for key, series := range s.quota {
+		i := sort.Search(len(series), func(i int) bool { return !series[i].T.Before(cutoffTime) })
+		if i == len(series) {
+			delete(s.quota, key)
+		} else if i > 0 {
+			s.quota[key] = append([]QuotaObservation(nil), series[i:]...)
 		}
 	}
 }
@@ -241,17 +346,25 @@ func (s *Store) run() {
 	}
 	s.load()
 	s.loading.Store(false)
-	w := &writer{dir: s.dir}
-	defer w.close()
+	usage := &writer{dir: s.dir}
+	quota := &writer{dir: s.dir, prefix: "quota-"}
+	defer usage.close()
+	defer quota.close()
+	write := func(e entry) {
+		usage.write(e.usage.Time, e.usage)
+		for _, o := range e.quota {
+			quota.write(o.T, o)
+		}
+	}
 	for {
 		select {
-		case ev := <-s.events:
-			w.write(ev)
+		case e := <-s.events:
+			write(e)
 		case <-s.quit:
 			for {
 				select {
-				case ev := <-s.events:
-					w.write(ev)
+				case e := <-s.events:
+					write(e)
 				default:
 					return
 				}
@@ -264,26 +377,55 @@ func (s *Store) load() {
 	started := time.Now()
 	now := s.now()
 	cutoff := now.Add(-retention)
-	var files, lines, bad int
+	var files, usageLines, quotaLines, bad int
 	for month := monthStart(cutoff); !month.After(now); month = month.AddDate(0, 1, 0) {
-		path := filepath.Join(s.dir, month.Format("2006-01")+".jsonl")
-		n, skipped, err := s.loadFile(path, cutoff)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		for _, kind := range []struct {
+			prefix string
+			lines  *int
+			apply  func([]byte, time.Time) bool
+		}{{"", &usageLines, s.loadUsageLine}, {"quota-", &quotaLines, s.loadQuotaLine}} {
+			path := filepath.Join(s.dir, kind.prefix+month.Format("2006-01")+".jsonl")
+			n, skipped, err := loadFile(path, cutoff, kind.apply)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				log.Warnf("insights: failed to read history %s: %v", path, err)
+				continue
+			}
+			files++
+			*kind.lines += n
+			bad += skipped
 		}
-		if err != nil {
-			log.Warnf("insights: failed to read usage history %s: %v", path, err)
-			continue
-		}
-		files++
-		lines += n
-		bad += skipped
 	}
-	log.Infof("insights: loaded %d usage events from %d files in %s (skipped %d malformed lines, dir %s)",
-		lines, files, time.Since(started).Round(time.Millisecond), bad, s.dir)
+	log.Infof("insights: loaded %d usage events and %d quota readings from %d files in %s (skipped %d malformed lines, dir %s)",
+		usageLines, quotaLines, files, time.Since(started).Round(time.Millisecond), bad, s.dir)
 }
 
-func (s *Store) loadFile(path string, cutoff time.Time) (loaded, skipped int, err error) {
+func (s *Store) loadUsageLine(line []byte, cutoff time.Time) bool {
+	var ev event
+	if json.Unmarshal(line, &ev) != nil || ev.AuthID == "" || ev.Time.IsZero() {
+		return false
+	}
+	if !ev.Time.Before(cutoff) {
+		s.aggregate(ev)
+	}
+	return true
+}
+
+func (s *Store) loadQuotaLine(line []byte, cutoff time.Time) bool {
+	var o QuotaObservation
+	if json.Unmarshal(line, &o) != nil || o.AuthID == "" || o.Window == "" || o.T.IsZero() {
+		return false
+	}
+	if !o.T.Before(cutoff) {
+		s.observe([]QuotaObservation{o})
+	}
+	return true
+}
+
+// loadFile feeds each line to apply, which reports whether the line was well formed.
+func loadFile(path string, cutoff time.Time, apply func([]byte, time.Time) bool) (loaded, skipped int, err error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, 0, err
@@ -296,16 +438,11 @@ func (s *Store) loadFile(path string, cutoff time.Time) (loaded, skipped int, er
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 4096), maxLineBytes)
 	for scanner.Scan() {
-		var ev event
 		// A crash can leave a torn last line; skip it rather than fail the month.
-		if errDecode := json.Unmarshal(scanner.Bytes(), &ev); errDecode != nil || ev.AuthID == "" || ev.Time.IsZero() {
+		if !apply(scanner.Bytes(), cutoff) {
 			skipped++
 			continue
 		}
-		if ev.Time.Before(cutoff) {
-			continue
-		}
-		s.aggregate(ev)
 		loaded++
 	}
 	return loaded, skipped, scanner.Err()
@@ -316,23 +453,24 @@ func monthStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
-// writer appends events to the file of the event's UTC month.
+// writer appends JSON lines to <prefix>YYYY-MM.jsonl for each line's UTC month.
 type writer struct {
-	dir   string
-	month string
-	file  *os.File
-	buf   []byte
+	dir    string
+	prefix string
+	month  string
+	file   *os.File
+	buf    []byte
 }
 
-func (w *writer) write(ev event) {
-	month := ev.Time.UTC().Format("2006-01")
+func (w *writer) write(at time.Time, v any) {
+	month := at.UTC().Format("2006-01")
 	if w.file == nil || month != w.month {
 		w.close()
 		if err := os.MkdirAll(w.dir, 0o700); err != nil {
 			log.Errorf("insights: create usage dir %s: %v", w.dir, err)
 			return
 		}
-		path := filepath.Join(w.dir, month+".jsonl")
+		path := filepath.Join(w.dir, w.prefix+month+".jsonl")
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
 			log.Errorf("insights: open usage file %s: %v", path, err)
@@ -340,14 +478,14 @@ func (w *writer) write(ev event) {
 		}
 		w.file, w.month = f, month
 	}
-	line, err := json.Marshal(ev)
+	line, err := json.Marshal(v)
 	if err != nil {
-		log.Errorf("insights: encode usage event: %v", err)
+		log.Errorf("insights: encode %shistory line: %v", w.prefix, err)
 		return
 	}
 	w.buf = append(append(w.buf[:0], line...), '\n')
 	if _, err = w.file.Write(w.buf); err != nil {
-		log.Errorf("insights: append usage event to %s: %v", w.month, err)
+		log.Errorf("insights: append to %s%s: %v", w.prefix, w.month, err)
 	}
 }
 
@@ -356,7 +494,7 @@ func (w *writer) close() {
 		return
 	}
 	if err := w.file.Close(); err != nil {
-		log.Errorf("insights: close usage file %s: %v", w.month, err)
+		log.Errorf("insights: close history file %s%s: %v", w.prefix, w.month, err)
 	}
 	w.file = nil
 }

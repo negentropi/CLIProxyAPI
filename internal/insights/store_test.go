@@ -2,6 +2,7 @@ package insights
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,4 +207,51 @@ func ids(accounts []Account) []string {
 		out[i] = a.ID
 	}
 	return out
+}
+
+func claudeQuotaRecord(authID string, at time.Time, fiveHour, weekly string) coreusage.Record {
+	r := claudeRecord(authID, "claude-opus", at, false)
+	r.ResponseHeaders = http.Header{
+		"Anthropic-Ratelimit-Unified-5h-Utilization": {fiveHour},
+		"Anthropic-Ratelimit-Unified-5h-Reset":       {"1794240000"},
+		"Anthropic-Ratelimit-Unified-7d-Utilization": {weekly},
+		"Anthropic-Ratelimit-Unified-7d-Reset":       {"1794600000"},
+		"X-Request-Id":                               {"req-1"},
+	}
+	return r
+}
+
+func TestStoreRecordsQuotaChangesAndReloads(t *testing.T) {
+	dir := t.TempDir()
+	clock := testNow
+	now := func() time.Time { return clock }
+	first := newStore(dir, now)
+	ctx := context.Background()
+	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.10", "0.40"))
+	clock = clock.Add(time.Minute)
+	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.10", "0.40"))
+	clock = clock.Add(time.Minute)
+	first.HandleUsage(ctx, claudeQuotaRecord("a", clock, "0.12", "0.40"))
+	first.HandleUsage(ctx, claudeRecord("a", "claude-opus", clock, false))
+	first.Close()
+
+	raw, err := os.ReadFile(filepath.Join(dir, "quota-2026-11.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two windows on the first reading, then only the 5h window changed.
+	if lines := strings.Count(string(raw), "\n"); lines != 3 {
+		t.Fatalf("quota file has %d lines, want 3 (unchanged readings are not appended):\n%s", lines, raw)
+	}
+
+	second := newStore(dir, now)
+	second.Close()
+	series := second.quotaSeries("claude")["a"]
+	five, weekly := series["5h"], series["weekly"]
+	if len(five) != 2 || five[1].UsedPercent != 12 || len(weekly) != 1 || weekly[0].WindowMinutes != week {
+		t.Fatalf("reloaded series = %+v", series)
+	}
+	if five[0].ResetsAt == nil || five[0].ResetsAt.Unix() != 1794240000 {
+		t.Errorf("reset not kept: %+v", five[0])
+	}
 }
