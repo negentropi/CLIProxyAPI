@@ -202,3 +202,20 @@ func TestForecastStaleReadingIsNotCountedTwice(t *testing.T) {
 		t.Errorf("burn %v, want %v (2%% over 6h)", f.BurnPerHour, want)
 	}
 }
+
+// A request that straddles a reset can be recorded after the first new-window
+// reading while still carrying the old window. Its passed reset must not lift
+// the baseline back to 100: used 5 -> (stale old window) -> 6 drained 1%, not 6%.
+func TestForecastStaleOldWindowAfterResetIsNotARefill(t *testing.T) {
+	oldReset := testNow.Add(-3 * time.Hour)
+	newReset := oldReset.Add(7 * 24 * time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-2*time.Hour), 5, newReset),
+		obs("a", testNow.Add(-90*time.Minute), 85, oldReset),
+		obs("a", testNow.Add(-time.Hour), 6, newReset),
+	}}
+	f := forecastAt([]AccountSeries{a}, 2*time.Hour, 1)
+	if want := 1.0 / 2; !near(f.BurnPerHour, want) {
+		t.Errorf("burn %v, want %v (1%% over 2h)", f.BurnPerHour, want)
+	}
+}
