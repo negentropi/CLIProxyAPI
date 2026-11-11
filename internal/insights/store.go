@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -300,9 +301,7 @@ func (s *Store) observe(readings []QuotaObservation) []QuotaObservation {
 		if (i > 0 && sameReading(series[i-1], o)) || (i < len(series) && sameReading(series[i], o) && series[i].T.Sub(o.T) < time.Minute) {
 			continue
 		}
-		series = append(series, QuotaObservation{})
-		copy(series[i+1:], series[i:])
-		series[i] = o
+		series = slices.Insert(series, i, o)
 		s.quota[key] = series
 		changed = append(changed, o)
 		if o.Provider != "" {
