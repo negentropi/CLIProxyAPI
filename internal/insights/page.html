@@ -509,10 +509,13 @@ function renderCount() {
   const el = $("count");
   if (state.tab === "quota") {
     const views = quotaProviders().map((p) => state.quota[p]).filter(Boolean);
-    if (!views.length) { el.textContent = ""; return; }
+    const others = otherProviders().filter((p) => state.provider === "all" || p === state.provider);
+    const otherCount = others.length ? state.summary.accounts.filter((a) => others.includes(a.provider)).length : 0;
+    if (!views.length && !otherCount) { el.textContent = ""; return; }
     const accounts = views.flatMap((v) => v.accounts);
+    const total = accounts.length + otherCount;
     const reporting = accounts.filter((a) => a.windows.length).length;
-    el.textContent = `${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${reporting} reporting`;
+    el.textContent = `${total} account${total === 1 ? "" : "s"} · ${reporting} reporting quota`;
   } else {
     const accounts = usageAccounts();
     el.textContent = state.summary ? `${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${accounts.filter((a) => a.requests > 0).length} active in ${state.range}` : "";
@@ -531,8 +534,8 @@ function providerCounts() {
 function renderProviders() {
   const el = $("providers");
   const counts = providerCounts();
-  const extra = state.tab === "usage" && state.summary ? [...new Set(state.summary.accounts.map((a) => a.provider))].filter((p) => !QUOTA_PROVIDERS.includes(p)) : [];
-  if (state.tab === "usage" && state.summary) for (const p of extra) counts[p] = state.summary.accounts.filter((a) => a.provider === p).length;
+  const extra = otherProviders();
+  for (const p of extra) counts[p] = state.summary.accounts.filter((a) => a.provider === p).length;
   const providers = ["all", ...QUOTA_PROVIDERS, ...extra];
   if (!providers.includes(state.provider)) state.provider = "all";
   const total = Object.values(counts).reduce((s, n) => s + n, 0);
@@ -596,10 +599,10 @@ function rangeLabel(from, to) { return shortDate(from) + " to " + shortDate(to);
 function renderQuota() {
   const main = $("main");
   const providers = quotaProviders();
-  if (!providers.length) { main.innerHTML = `<div class="panel empty"><h3>No plan quota for ${esc(providerName(state.provider))}</h3>Only Claude and Codex report plan quota.</div>`; return; }
-  const views = providers.map((p) => state.quota[p]).filter((v) => v && v.providers.some((c) => c.name === v.provider && c.accounts > 0));
-  if (!views.length && providers.every((p) => state.quota[p])) { main.innerHTML = `<div class="panel empty"><h3>No ${esc(providers.map(providerName).join(" or "))} accounts</h3>Log in an account to see its plan quota here.</div>`; return; }
+  const others = state.provider === "all" ? otherProviders() : otherProviders().filter((p) => p === state.provider);
   main.innerHTML = "";
+  const views = providers.map((p) => state.quota[p]).filter((v) => v && v.providers.some((c) => c.name === v.provider && c.accounts > 0));
+  if (providers.length && !views.length && !others.length && providers.every((p) => state.quota[p])) { main.innerHTML = `<div class="panel empty"><h3>No ${esc(providers.map(providerName).join(" or "))} accounts</h3>Use Add account above to sign one in.</div>`; return; }
   if (views.length) main.append(navRow(views));
   const shared = views.every((v) => sameRange(v, views[0]));
   for (const v of views) {
@@ -607,6 +610,29 @@ function renderQuota() {
     section.append(poolCard(v, !shared), accountsTable(v));
     main.append(section);
   }
+  for (const p of others) main.append(noQuotaTable(p));
+}
+
+// Providers with accounts but no plan quota readings (only Claude and Codex
+// report quota). Listed so a newly signed-in account is visible here too.
+function otherProviders() {
+  return state.summary ? [...new Set(state.summary.accounts.map((a) => a.provider))].filter((p) => p && !QUOTA_PROVIDERS.includes(p)) : [];
+}
+function noQuotaTable(p) {
+  const wrap = document.createElement("section");
+  wrap.className = "panel acct";
+  const accounts = state.summary.accounts.filter((a) => a.provider === p).sort((a, b) => (a.status === "disabled") - (b.status === "disabled"));
+  const rows = accounts.map((a) => `<tr class="${a.status === "disabled" ? "out" : ""}">
+      <td class="keep"><div class="who"><div style="min-width:0"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div>
+        <div class="meta">${providerIcon(p)}<span>${esc(providerName(p))}</span><span>·</span><span>${a.lastUsedAt ? "used " + esc(ago(a.lastUsedAt)) : "not used yet"}</span></div></div></div></td>
+      <td>${statusPill(a)}</td>
+      <td class="act keep">${reloginButton(a, p)}</td>
+    </tr>`).join("");
+  wrap.innerHTML = `<div class="acct-head"><span class="name">${providerIcon(p)}${esc(providerName(p))} <span class="muted" style="font-weight:450">${accounts.length}</span></span>` +
+    `<span class="muted">${esc(providerName(p))} does not report plan quota. Activity is on the Usage tab.</span></div>` +
+    `<div class="acct-scroll"><table class="q"><colgroup><col class="c-acct"><col><col class="c-act"></colgroup><thead><tr><th>Account</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  wrap.onclick = reloginClick;
+  return wrap;
 }
 
 // Pools on the same window share a range (the server derives it from the
@@ -1400,7 +1426,11 @@ async function run(task) {
 }
 function loadQuota() {
   return run(async (signal) => {
-    const views = await Promise.all(quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)));
+    const [summary, ...views] = await Promise.all([
+      fetchJSON(`/insights/api/summary?range=${encodeURIComponent(state.range)}`, signal),
+      ...quotaProviders().map((p) => fetchJSON(quotaURL(p), signal)),
+    ]);
+    state.summary = summary;
     for (const v of views) state.quota[v.provider] = v;
   });
 }
