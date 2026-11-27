@@ -248,7 +248,11 @@ func NewServer(cfg *config.Config, authManager *auth.Manager, accessManager *sdk
 
 	// Setup routes
 	s.setupRoutes()
-	s.insights = insights.Register(engine, authManager, configFilePath)
+	s.insights = insights.Register(engine, authManager, configFilePath, insights.Login{
+		Start:  s.mgmt.StartOAuthV8,
+		Status: s.mgmt.GetAuthStatus,
+		Cancel: s.mgmt.CancelAuthSession,
+	})
 
 	// Apply additional router configurators from options
 	if optionState.routerConfigurator != nil {

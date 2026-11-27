@@ -39,9 +39,9 @@ func (s *Service) Close() {
 }
 
 // Register creates the store for configFilePath, subscribes it to usage
-// records, and mounts the page, its read APIs, and the quota refresh action.
-// The caller closes the returned service on shutdown.
-func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *Service {
+// records, and mounts the page, its read APIs, the quota refresh action, and
+// account login. The caller closes the returned service on shutdown.
+func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string, login Login) *Service {
 	store := NewStore(DirFor(configFilePath))
 	coreusage.RegisterNamedPlugin("insights", store)
 	list := func() []*coreauth.Auth {
@@ -68,6 +68,7 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string) *
 	}
 	refresher := newRefresher(verify)
 	mount(r, store, list, refresher, time.Now)
+	mountLogin(r, login)
 	return &Service{store: store, refresher: refresher}
 }
 

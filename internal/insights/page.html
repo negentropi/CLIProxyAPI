@@ -287,6 +287,27 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .pool { padding: 20px 18px 14px; }
 }
+/* Sign-in dialog */
+dialog.login { border: 0; padding: 0; width: min(440px, calc(100vw - 32px)); background: var(--surface); color: var(--ink); border-radius: 16px; box-shadow: 0 0 0 1px var(--ring), var(--tip-shadow); }
+dialog.login::backdrop { background: rgba(0, 0, 0, 0.32); }
+.login-body { padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 14px; }
+.login h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.01em; }
+.login p { margin: 0; color: var(--ink-2); }
+.login .pgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.login .pgrid button { border: 0; background: var(--surface-2); border-radius: 10px; height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 550; color: var(--ink); text-align: left; }
+.login .pgrid button:hover { background: var(--surface-3); }
+.login .pgrid svg { width: 17px; height: 17px; flex: none; }
+.login .code { font: 600 26px/1.2 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.08em; padding: 12px; text-align: center; background: var(--surface-2); border-radius: 10px; user-select: all; }
+.login .wait { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+.login .wait svg { width: 16px; height: 16px; animation: spin 0.9s linear infinite; flex: none; }
+.login .done { color: var(--good); font-weight: 600; }
+.login .fail { color: var(--critical); font-weight: 550; }
+.login .acts { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.login a { color: var(--accent); }
+.btn.link { padding: 0; color: var(--accent); font-size: 13px; font-weight: 550; background: transparent; }
+.btn.link:hover { background: transparent; color: var(--accent); text-decoration: underline; }
+.who .err .btn.link { margin-left: 8px; vertical-align: baseline; }
+.lastused .btn.link { margin-left: 10px; font-size: 11px; }
 @media (forced-colors: active) { .meter i, .sw { forced-color-adjust: none; } }
 </style>
 </head>
@@ -302,6 +323,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
       <span class="sub" id="sub" role="img" title="Loading…" aria-label="Loading…"><span class="dot"></span></span>
       <button class="btn soft icon" type="button" id="theme"></button>
       <button class="btn soft" type="button" id="emails"></button>
+      <button class="btn soft" type="button" id="add-account"></button>
       <button class="btn primary" type="button" id="refresh-all" hidden></button>
     </div>
   </header>
@@ -310,6 +332,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
   <div id="banner"></div>
   <main id="main"></main>
 </div>
+<dialog class="login" id="login" aria-labelledby="login-title"><div class="login-body" id="login-body"></div></dialog>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -396,7 +419,7 @@ const PROVIDER_ICON = {
   codex: '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M5.5 6.5 7.5 8l-2 1.5M8.8 10h2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>',
 };
 function providerIcon(p) { return PROVIDER_ICON[p] || '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'; }
-function providerName(p) { return { claude: "Claude", codex: "Codex", gemini: "Gemini", "gemini-cli": "Gemini CLI", antigravity: "Antigravity" }[p] || (p ? p[0].toUpperCase() + p.slice(1) : "Unknown"); }
+function providerName(p) { return { claude: "Claude", codex: "Codex", gemini: "Gemini", "gemini-cli": "Gemini CLI", antigravity: "Antigravity", xai: "xAI" }[p] || (p ? p[0].toUpperCase() + p.slice(1) : "Unknown"); }
 const REFRESH_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M10 6a4 4 0 1 1-1.2-2.85M10 1.5v2.2H7.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 const STATUS = {
@@ -957,7 +980,10 @@ function accountsTable(v) {
     const refreshing = a.refreshing || (v.refreshingAll && a.status !== "disabled");
     const st = STATUS[a.status] || STATUS.active;
     // Errors get their own wrapping line so a narrow Account column never cuts them.
-    const errLine = a.status === "error" ? `<div class="err" title="${esc(who(a.statusDetailRaw || ""))}">${esc(a.statusDetail || "Error")}</div>` : "";
+    // With a Re-login button next to it, the message's own "re-login" hint is redundant.
+    const relogin = a.status === "error" ? reloginButton(a, v.provider) : "";
+    const errText = relogin ? (a.statusDetail || "Error").replace(/\s*—\s*re-login$/i, "") : a.statusDetail || "Error";
+    const errLine = a.status === "error" ? `<div class="err"><span title="${esc(who(a.statusDetailRaw || ""))}">${esc(errText)}</span>${relogin}</div>` : "";
     const stateLine = a.status !== "active" && a.status !== "error" ? `<span class="st" style="color:var(${st.color})">${esc(st.label)}</span>` : "";
     const meta = [`${providerIcon(v.provider)}<span>${esc(providerName(v.provider))}${a.plan ? " " + esc(a.plan) : ""}</span>`];
     if (stateLine) meta.push(stateLine);
@@ -989,6 +1015,7 @@ function accountsTable(v) {
   wrap.onclick = (e) => {
     const b = e.target.closest("button[data-refresh]");
     if (b) return refresh({ authID: b.dataset.refresh });
+    if (reloginClick(e)) return;
     if (e.target.closest("button[data-fold]")) { state.openDisabled[v.provider] = !openDisabled; return render(); }
     if (e.target.closest("button[data-collapse]")) { state.collapsed[v.provider] = !collapsed; store.set("collapsed", JSON.stringify(state.collapsed)); render(); }
   };
@@ -1044,8 +1071,9 @@ function renderUsage() {
   renderUsageChart(accounts, colors);
   const views = seg([["cards", "Cards"], ["table", "Table"]], state.view, (v) => { state.view = v; store.set("view", v); renderUsage(); }, "View");
   $("views").replaceWith(views);
-  $("accounts").innerHTML = !accounts.length ? `<div class="panel empty"><h3>No accounts loaded</h3>Add OAuth accounts to the auth directory and they will show up here.</div>`
+  $("accounts").innerHTML = !accounts.length ? `<div class="panel empty"><h3>No accounts loaded</h3>Use Add account above to sign one in.</div>`
     : state.view === "table" ? usageTable(accounts) : `<div class="grid">${accounts.map((a) => card(a, colors)).join("")}</div>`;
+  $("accounts").onclick = reloginClick;
 }
 function renderKPIs(accounts) {
   const t = accounts.reduce((acc, a) => {
@@ -1181,12 +1209,147 @@ function card(a, colors) {
     ${idle ? "" : `<div class="split"><span>in <b>${compact(t.input)}</b></span><span>out <b>${compact(t.output + t.reasoning)}</b></span><span>cache read <b>${compact(t.cacheRead)}</b></span><span>cache write <b>${compact(t.cacheWrite)}</b></span></div>`}
     ${idle ? "" : sparkline(a.series, color)}
     ${models}
-    <div class="lastused"><span>${idle ? `Idle in the last ${state.range}` : ""}</span><span>last used ${ago(a.lastUsedAt)}</span></div>
+    <div class="lastused"><span>${idle ? `Idle in the last ${state.range}` : ""}</span><span>last used ${ago(a.lastUsedAt)}${reloginButton(a, a.provider)}</span></div>
   </article>`;
 }
 function usageTable(accounts) {
   const rows = accounts.map((a) => `<tr class="${a.requests ? "" : "idle"}"><td title="${esc(who(a.id))}">${esc(who(a.label))}</td><td style="text-align:left">${esc(providerName(a.provider))}</td><td style="text-align:left">${esc((STATUS[a.status] || STATUS.active).label)}</td><td>${a.requests.toLocaleString()}</td><td>${a.failures.toLocaleString()}</td><td>${a.tokens.input.toLocaleString()}</td><td>${(a.tokens.output + a.tokens.reasoning).toLocaleString()}</td><td>${a.tokens.cacheRead.toLocaleString()}</td><td>${a.tokens.cacheWrite.toLocaleString()}</td><td>${a.tokens.total.toLocaleString()}</td><td>${latency(a.avgLatencyMs)}</td><td>${ago(a.lastUsedAt)}</td></tr>`).join("");
   return `<div class="panel tbl-wrap"><table class="tbl"><thead><tr><th>Account</th><th style="text-align:left">Provider</th><th style="text-align:left">Status</th><th>Requests</th><th>Failures</th><th>Input</th><th>Output</th><th>Cache read</th><th>Cache write</th><th>Total tokens</th><th>Avg latency</th><th>Last used</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+// ---- sign in (add an account or re-login) ----
+// The proxy runs the provider's OAuth flow; this page opens the provider's
+// sign-in tab and polls the session until the account is saved.
+const PLUS_ICON = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+const SPIN_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2a6 6 0 1 0 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const LOGIN_POLL_MS = 1500;
+const login = { providers: null, session: null, timer: null, attempt: 0 };
+
+function reloginButton(a, provider) {
+  if (!login.providers || !login.providers.includes(provider)) return "";
+  return `<button class="btn link" type="button" data-relogin="${esc(a.id)}" data-provider="${esc(provider)}" title="Sign this account in again">Re-login</button>`;
+}
+function reloginClick(e) {
+  const b = e.target.closest("button[data-relogin]");
+  if (!b) return false;
+  startLogin(b.dataset.provider, b.dataset.relogin);
+  return true;
+}
+
+function loginView(html) {
+  $("login-body").innerHTML = html;
+  const d = $("login");
+  if (!d.open) d.showModal();
+}
+function pickProvider() {
+  loginView(`<h2 id="login-title">Add an account</h2>
+    <p>Pick a provider. Its sign-in page opens in a new tab.</p>
+    <div class="pgrid">${login.providers.map((p) => `<button type="button" data-p="${esc(p)}">${providerIcon(p)}${esc(providerName(p))}</button>`).join("")}</div>
+    <div class="acts"><button class="btn" type="button" data-close>Cancel</button></div>`);
+}
+
+async function startLogin(provider, authID) {
+  stopLogin(true);
+  const attempt = login.attempt;
+  const name = providerName(provider);
+  const title = authID ? `Sign in to ${esc(name)} again` : `New ${esc(name)} account`;
+  // Open the tab inside the click so popup blockers allow it; point it at
+  // the provider once the proxy returns the URL.
+  const tab = window.open("about:blank", "_blank");
+  loginView(`<h2 id="login-title">${title}</h2><div class="wait">${SPIN_ICON}Starting sign-in…</div>`);
+  let res, data;
+  try {
+    res = await fetch("/insights/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, authID }) });
+    data = await res.json().catch(() => ({}));
+  } catch (err) {
+    data = { error: err.message };
+  }
+  // Closed while starting: drop the session the proxy just opened.
+  if (attempt !== login.attempt) {
+    if (tab) tab.close();
+    if (data.state) fetch("/insights/api/login/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state: data.state }) }).catch(() => {});
+    return;
+  }
+  if (!res || !res.ok || !data.url || !data.state) {
+    if (tab) tab.close();
+    return loginFailed(title, provider, authID, data.error || `HTTP ${res ? res.status : "error"}`);
+  }
+  if (tab) { tab.opener = null; tab.location.href = data.url; }
+  login.session = { state: data.state, provider, authID, title };
+  const code = data.user_code ? `<p>Enter this code on the sign-in page:</p><div class="code">${esc(data.user_code)}</div>` : "";
+  loginView(`<h2 id="login-title">${title}</h2>
+    <div class="wait">${SPIN_ICON}Finish signing in on the ${esc(name)} tab. This window updates when you're done.</div>
+    ${code}
+    <p class="muted" style="font-size:13px">No tab opened? <a href="${esc(data.url)}" target="_blank" rel="noopener noreferrer">Open the sign-in page</a></p>
+    <div class="acts"><button class="btn" type="button" data-close>Cancel</button></div>`);
+  pollLogin();
+}
+
+async function pollLogin() {
+  const s = login.session;
+  if (!s) return;
+  let data;
+  try {
+    data = await (await fetch(`/insights/api/login/status?state=${encodeURIComponent(s.state)}`, { cache: "no-store" })).json();
+  } catch {
+    data = { status: "wait" };
+  }
+  if (login.session !== s) return;
+  if (data.status === "ok") {
+    login.session = null;
+    loginView(`<h2 id="login-title">${s.title}</h2>
+      <p class="done">Signed in. The account is ready to use.</p>
+      <div class="acts"><button class="btn primary" type="button" data-close>Done</button></div>`);
+    load();
+    return;
+  }
+  if (data.status === "error") {
+    login.session = null;
+    return loginFailed(s.title, s.provider, s.authID, data.error || "Sign-in failed");
+  }
+  login.timer = setTimeout(pollLogin, LOGIN_POLL_MS);
+}
+
+function loginFailed(title, provider, authID, message) {
+  loginView(`<h2 id="login-title">${title}</h2>
+    <p class="fail">${esc(message)}</p>
+    <div class="acts"><button class="btn" type="button" data-close>Close</button><button class="btn primary" type="button" data-retry>Try again</button></div>`);
+  $("login-body").querySelector("[data-retry]").onclick = () => startLogin(provider, authID);
+}
+
+// Closing the dialog mid-flow cancels the proxy's session so a late callback
+// cannot save credentials the user walked away from.
+function stopLogin(silent) {
+  login.attempt++;
+  clearTimeout(login.timer);
+  const s = login.session;
+  login.session = null;
+  if (s) fetch("/insights/api/login/cancel", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state: s.state }) }).catch(() => {});
+  if (!silent && $("login").open) $("login").close();
+}
+
+$("login").addEventListener("click", (e) => {
+  if (e.target === $("login") || e.target.closest("[data-close]")) return stopLogin();
+  const p = e.target.closest("button[data-p]");
+  if (p) startLogin(p.dataset.p);
+});
+$("login").addEventListener("cancel", () => stopLogin(true));
+$("login").addEventListener("close", () => stopLogin(true));
+
+async function initLogin() {
+  const b = $("add-account");
+  b.innerHTML = `${PLUS_ICON}Add account`;
+  b.hidden = true;
+  try {
+    const res = await fetch("/insights/api/login/providers", { cache: "no-store" });
+    if (!res.ok) return;
+    login.providers = (await res.json()).providers || [];
+  } catch {
+    return;
+  }
+  b.hidden = !login.providers.length;
+  b.onclick = pickProvider;
+  render();
 }
 
 // ---- loading ----
@@ -1256,6 +1419,7 @@ function schedule() {
 
 applyTheme();
 renderHeader();
+initLogin();
 load();
 setInterval(renderSub, 1000);
 let resizeTimer;

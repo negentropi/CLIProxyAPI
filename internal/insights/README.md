@@ -62,6 +62,20 @@ account's quota. Refresh all, at the top of the page, does this for each enabled
 of every provider on screen, one at a time per provider.
 A failed refresh shows its reason on the account row.
 
+## Add an account or sign in again
+
+Add account, at the top of the page, lists the providers you can sign in to: Claude,
+Codex, Antigravity, Kimi, xAI, Devin, and Meta. Pick one and its sign-in page opens in a
+new tab. When you finish there, the dialog says so, and the account shows up on the page.
+Some providers show a code to type on their sign-in page.
+
+An account whose login expired shows Re-login next to the error, and every card on the
+Usage tab has one too. Re-login signs that same account in again and replaces its saved
+login in place, so its label and history stay.
+
+Sign-in uses the proxy's own OAuth flows, the same ones the management API offers, and
+needs no management key. Closing the dialog before you finish cancels the sign-in.
+
 ## Usage tab
 
 - Totals for the selected range (24h, 7d, 30d, 90d): requests, tokens, failure rate, and active accounts.
@@ -97,7 +111,8 @@ server listens on `0.0.0.0`.
 A reverse proxy or tunnel on the same machine defeats this check when it connects over
 loopback and rewrites `Host` to `localhost` (for example nginx `proxy_set_header Host
 localhost`, `cloudflared` `httpHostHeader`, or `ngrok --host-header=rewrite`). Anyone who
-can reach that proxy can then read account emails, usage, and quota. Do not expose the
+can reach that proxy can then read account emails, usage, and quota, and add
+or re-login accounts. Do not expose the
 proxy port that way, or block `/insights` at the reverse proxy.
 
 `POST /insights/api/refresh` also requires `Content-Type: application/json` and an `Origin`
