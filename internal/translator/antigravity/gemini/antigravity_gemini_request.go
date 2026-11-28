@@ -886,6 +886,42 @@ func selectGroupResponses(collected []ojson.Result, group *FunctionCallGroup) ([
 	return selected, remaining
 }
 
+// pairFunctionResponseIDs returns the call id each response answers. A response
+// that carries an id keeps it; one without takes the first unanswered call with
+// its name, else the first unanswered call. Responses can arrive in any order.
+func pairFunctionResponseIDs(responses []ojson.Result, group *FunctionCallGroup) []string {
+	ids := make([]string, len(responses))
+	answered := make([]bool, len(group.CallIDs))
+	for i, response := range responses {
+		ids[i] = response.Get("functionResponse.id").String()
+		for slot, callID := range group.CallIDs {
+			if ids[i] != "" && callID == ids[i] && !answered[slot] {
+				answered[slot] = true
+				break
+			}
+		}
+	}
+	claim := func(match func(slot int) bool) string {
+		for slot := range group.CallIDs {
+			if !answered[slot] && match(slot) {
+				answered[slot] = true
+				return group.CallIDs[slot]
+			}
+		}
+		return ""
+	}
+	for i, response := range responses {
+		if ids[i] != "" {
+			continue
+		}
+		name := response.Get("functionResponse.name").String()
+		if ids[i] = claim(func(slot int) bool { return name != "" && group.CallNames[slot] == name }); ids[i] == "" {
+			ids[i] = claim(func(int) bool { return true })
+		}
+	}
+	return ids
+}
+
 func normalizeAntigravityInlineDataPart(part ojson.Result) ([]byte, bool) {
 	inline := part.Get("inlineData")
 	if !inline.Exists() {
@@ -1055,13 +1091,23 @@ func fixCLIToolResponseDocAt(doc *ojson.Doc, prefix string) (bool, error) {
 	contentItems := translatorcommon.NewRawArrayItems(contents.Get("#").Int())
 	var pendingGroups []*FunctionCallGroup // Groups awaiting completion with responses
 	var collectedResponses []ojson.Result  // Standalone responses to be matched
-	appendFunctionResponses := func(responses []ojson.Result, callNames []string) {
+	// Gemini clients often drop call ids, but Claude models behind Antigravity
+	// reject a tool call or result without one. Calls that lack an id get one
+	// numbered by position, so the same history always gets the same ids.
+	generatedIDs := 0
+	appendFunctionResponses := func(responses []ojson.Result, group *FunctionCallGroup) {
+		responseIDs := pairFunctionResponseIDs(responses, group)
 		partItems := make([][]byte, 0, len(responses))
 		for responseIndex, response := range responses {
-			partRaw := parseFunctionResponseRaw(response, callNames[responseIndex])
-			if partRaw != "" {
-				partItems = append(partItems, []byte(partRaw))
+			partRaw := parseFunctionResponseRaw(response, group.CallNames[responseIndex])
+			if partRaw == "" {
+				continue
 			}
+			part := []byte(partRaw)
+			if id := responseIDs[responseIndex]; id != "" && response.Get("functionResponse.id").String() == "" {
+				part, _ = ojson.SetBytes(part, "functionResponse.id", id)
+			}
+			partItems = append(partItems, part)
 		}
 		if len(partItems) > 0 {
 			functionResponseContent := []byte(`{"parts":[],"role":"function"}`)
@@ -1092,7 +1138,7 @@ func fixCLIToolResponseDocAt(doc *ojson.Doc, prefix string) (bool, error) {
 				var groupResponses []ojson.Result
 				groupResponses, collectedResponses = selectGroupResponses(collectedResponses, group)
 
-				appendFunctionResponses(groupResponses, group.CallNames)
+				appendFunctionResponses(groupResponses, group)
 			}
 			if len(pendingGroups) == 0 {
 				// Any remaining responses in this turn have no preceding functionCall group
@@ -1107,9 +1153,16 @@ func fixCLIToolResponseDocAt(doc *ojson.Doc, prefix string) (bool, error) {
 		if role == "model" {
 			var callIDs []string
 			var callNames []string
-			parts.ForEach(func(_, part ojson.Result) bool {
+			modelContent := []byte(value.Raw)
+			parts.ForEach(func(partIndex, part ojson.Result) bool {
 				if part.Get("functionCall").Exists() {
-					callIDs = append(callIDs, part.Get("functionCall.id").String())
+					id := part.Get("functionCall.id").String()
+					if id == "" && value.IsObject() {
+						generatedIDs++
+						id = fmt.Sprintf("toolu_gemini_%016d", generatedIDs)
+						modelContent, _ = ojson.SetBytes(modelContent, fmt.Sprintf("parts.%d.functionCall.id", partIndex.Int()), id)
+					}
+					callIDs = append(callIDs, id)
 					callNames = append(callNames, part.Get("functionCall.name").String())
 				}
 				return true
@@ -1121,7 +1174,7 @@ func fixCLIToolResponseDocAt(doc *ojson.Doc, prefix string) (bool, error) {
 					log.Warnf("failed to parse model content")
 					return true
 				}
-				contentItems = append(contentItems, []byte(value.Raw))
+				contentItems = append(contentItems, modelContent)
 
 				// Create a new group for tracking responses
 				group := &FunctionCallGroup{
@@ -1156,7 +1209,7 @@ func fixCLIToolResponseDocAt(doc *ojson.Doc, prefix string) (bool, error) {
 			groupResponses := collectedResponses[:group.ResponsesNeeded]
 			collectedResponses = collectedResponses[group.ResponsesNeeded:]
 
-			appendFunctionResponses(groupResponses, group.CallNames)
+			appendFunctionResponses(groupResponses, group)
 		}
 	}
 

@@ -1462,3 +1462,47 @@ func TestConvertGeminiRequestToAntigravity_NormalizesParametersNumericConstraint
 		t.Errorf("default = %s (type %v), want string \"1\"", got.Raw, got.Type)
 	}
 }
+
+// Gemini clients such as the Antigravity CLI drop the call ids the proxy
+// returns, but Claude models behind Antigravity reject tool calls without one.
+func TestConvertGeminiRequestToAntigravity_FillsMissingToolCallIDs(t *testing.T) {
+	inputJSON := []byte(`{
+		"contents": [
+			{"role": "user", "parts": [{"text": "list and read"}]},
+			{"role": "model", "parts": [
+				{"functionCall": {"name": "list_dir", "args": {}}},
+				{"functionCall": {"name": "read_file", "args": {}, "id": "toolu_kept"}}
+			]},
+			{"role": "user", "parts": [
+				{"functionResponse": {"name": "read_file", "response": {"output": "b"}, "id": "toolu_kept"}},
+				{"functionResponse": {"name": "list_dir", "response": {"output": "a"}}}
+			]},
+			{"role": "model", "parts": [{"functionCall": {"name": "list_dir", "args": {}}}]},
+			{"role": "user", "parts": [{"functionResponse": {"name": "list_dir", "response": {"output": "c"}}}]}
+		]
+	}`)
+
+	output, _ := ConvertGeminiRequestToAntigravity("claude-sonnet-5-5", inputJSON, false)
+	contents := ojson.GetBytes(output, "request.contents")
+
+	// Results keep the client's order; each must carry its own call's id.
+	pairs := []struct{ call, response string }{
+		{"1.parts.0.functionCall.id", "2.parts.1.functionResponse.id"}, // list_dir -> "a"
+		{"1.parts.1.functionCall.id", "2.parts.0.functionResponse.id"}, // read_file -> "b"
+		{"3.parts.0.functionCall.id", "4.parts.0.functionResponse.id"},
+	}
+	seen := map[string]bool{}
+	for _, p := range pairs {
+		call, response := contents.Get(p.call).String(), contents.Get(p.response).String()
+		if call == "" || call != response {
+			t.Fatalf("%s = %q, %s = %q; want the same non-empty id. contents=%s", p.call, call, p.response, response, contents.Raw)
+		}
+		if seen[call] {
+			t.Fatalf("id %q used for two calls. contents=%s", call, contents.Raw)
+		}
+		seen[call] = true
+	}
+	if got := contents.Get("1.parts.1.functionCall.id").String(); got != "toolu_kept" {
+		t.Fatalf("client id replaced: got %q", got)
+	}
+}
