@@ -8,11 +8,19 @@ have left and when it runs out. **Usage** shows how much each account is used.
 
 Each provider gets a pool. The pool adds up one limit window across its accounts:
 six Claude accounts with 70% of their weekly limit left show "420% of 600%".
-The pool counts each Claude account by its plan size, in Pro plans: a Max 5x counts as
-500% and a Max 20x as 2000%, so a Pro and a Max 5x make a 600% pool. The plan comes from
-the account's OAuth profile and is saved as `rate_limit_tier` in its auth file at login
-and at each token refresh; until then the account counts as one plan. Other tiers, such
-as Team seats, count as one. The table shows each account in its own percent.
+The pool counts each account by its plan size, in the provider's base plan, so it adds
+quota rather than accounts:
+
+| Provider | Base plan (100%) | Larger plans |
+|---|---|---|
+| Claude | Pro | Max 5x 500%, Max 20x 2000% |
+| Codex | Plus | Pro $100 (`prolite`) 500%, Pro $200 (`pro`) 2000% |
+
+A Claude Pro and a Max 5x make a 600% pool. Claude's plan comes from the account's
+OAuth profile and is saved as `rate_limit_tier` in its auth file at login and at each
+token refresh. Codex's is the `plan_type` from its login. Any other plan, such as a
+Claude Team seat, and an account whose plan is not known yet count as 100%. The table
+shows each account in its own percent and names its plan.
 Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool card.
 
 - **Chart.** A 7-day pool shows 14 days with now 3 days in; a 5-hour pool shows 2 days

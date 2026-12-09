@@ -114,6 +114,33 @@ func TestQuotaAccountRunwayUsesEveryWindow(t *testing.T) {
 	}
 }
 
+// Each provider's plan names the row and weights the pool by its size.
+func TestQuotaViewWeightsCodexPlans(t *testing.T) {
+	store := newStore("", fixedClock)
+	defer store.Close()
+	reset := testNow.Add(48 * time.Hour)
+	var obs []QuotaObservation
+	for _, id := range []string{"plus.json", "lite.json", "pro.json"} {
+		obs = append(obs, QuotaObservation{T: testNow.Add(-time.Hour), AuthID: id, Provider: "codex", Window: "weekly", WindowMinutes: week, UsedPercent: 50, ResetsAt: &reset})
+	}
+	store.record(obs)
+	auths := []*coreauth.Auth{
+		{ID: "plus.json", Provider: "codex", Attributes: map[string]string{"plan_type": "plus"}},
+		{ID: "lite.json", Provider: "codex", Attributes: map[string]string{"plan_type": "prolite"}},
+		{ID: "pro.json", Provider: "codex", Attributes: map[string]string{"plan_type": "pro"}},
+	}
+	v := store.QuotaView(parseQuotaQuery(func(k string) string { return map[string]string{"provider": "codex"}[k] }), auths, refreshState{}, testNow)
+
+	if v.Forecast.Capacity != 2600 || v.Forecast.Remaining != 1300 {
+		t.Errorf("pool %v of %v, want 1300 of 2600", v.Forecast.Remaining, v.Forecast.Capacity)
+	}
+	for _, a := range v.Accounts {
+		if want := map[string]string{"plus.json": "Plus", "lite.json": "Pro 5x", "pro.json": "Pro 20x"}[a.ID]; a.Plan != want {
+			t.Errorf("%s plan = %q, want %q", a.ID, a.Plan, want)
+		}
+	}
+}
+
 // The Claude plan tier from the OAuth profile names the row and weights the pool.
 func TestQuotaViewWeightsClaudePlans(t *testing.T) {
 	store := newStore("", fixedClock)
