@@ -75,6 +75,11 @@ type PoolForecast struct {
 	BurnPerHour    float64           `json:"burnPerHour"`
 	Recorded       []PoolPoint       `json:"recorded"`
 	Projected      []PoolPoint       `json:"projected"`
+	// Learned is a second projection that burns each account at its usual
+	// rate for that hour of the day (see learnProfile) instead of its current
+	// burn. LearnedDays is how many days of history it learned from.
+	Learned     []PoolPoint `json:"learned"`
+	LearnedDays int         `json:"learnedDays"`
 	Resets         []ResetEvent      `json:"resets"`
 	PoolEmptyAt    *time.Time        `json:"poolEmptyAt,omitempty"`
 	FirstEmptyAt   *time.Time        `json:"firstEmptyAt,omitempty"`
@@ -337,7 +342,7 @@ func (a *accountModel) resets(from, to time.Time) []accountReset {
 // own percent.
 func Forecast(in ForecastInput) PoolForecast {
 	out := PoolForecast{
-		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Resets: []ResetEvent{},
+		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Learned: []PoolPoint{}, Resets: []ResetEvent{},
 		Accounts: []AccountForecast{}, Unknown: []string{},
 		HorizonSeconds: int64(in.Horizon.Seconds()), HorizonEnd: in.Now.Add(in.Horizon).UTC(),
 	}
@@ -396,8 +401,23 @@ func Forecast(in ForecastInput) PoolForecast {
 		out.Resets = resets
 	}
 
+	learned := make([][]learnedSegment, len(models))
+	for i, m := range models {
+		learned[i] = m.learnedPath(m.learnProfile(), in.To)
+	}
+	out.LearnedDays = int(math.Min(learnSpan.Hours(), in.Now.Sub(*out.HistoryStart).Hours()) / 24)
+
 	for _, t := range sampleTimes(in, out.Resets, out.HistoryStart) {
 		p := PoolPoint{T: t}
+		if !t.Before(in.Now) && in.To.After(in.Now) {
+			lp := PoolPoint{T: t}
+			for i, m := range models {
+				v, rate := learnedAt(learned[i], t)
+				lp.Remaining += v * m.weight
+				lp.Drain += rate * m.weight
+			}
+			out.Learned = append(out.Learned, lp)
+		}
 		if t.After(in.Now) {
 			for _, m := range models {
 				v := m.projectedAt(t)

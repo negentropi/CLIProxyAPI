@@ -41,6 +41,16 @@ Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool car
   "Not enough history" until the readings cover that window, and "2 of 4 measured"
   while only some accounts' readings do.
 
+The dotted **Learned** line is a second prediction that learns from past usage. For
+each account it averages how much quota went in each hour of the day over the last 28
+days of readings, with weekdays and weekends kept apart once each has at least 3 days,
+and plays those habits forward through each reset. It sees quiet nights and busy
+afternoons that the current burn cannot. The legend says how many days it learned from,
+and hovering the chart shows its value next to the projection. Future usage does not
+change it. In a backtest on a month of real readings, its 3-day forecast of the 7-day
+limit was off by about half as much as the current-burn projection; for the next few
+hours the two are about even.
+
 The projection drains each account at its own burn rate, times the Future usage setting
 (half, same as now, or double). An account stops at 0% and refills at each reset. The
 stats look 14 days ahead. Until a burn is measured the projection assumes no further
