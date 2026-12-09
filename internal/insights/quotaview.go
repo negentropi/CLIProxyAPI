@@ -109,6 +109,9 @@ type QuotaAccount struct {
 	Refreshing         bool            `json:"refreshing"`
 	RefreshError       string          `json:"refreshError,omitempty"`
 	RefreshErrorDetail string          `json:"refreshErrorDetail,omitempty"`
+	// Extras is the account's credit balance and banked resets, when the
+	// provider has them (Codex) and they have been fetched.
+	Extras *AccountExtras `json:"extras,omitempty"`
 }
 
 // Runway is when an account first runs out in any of its windows, so a 5h

@@ -179,7 +179,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 .acct-scroll { overflow-x: auto; }
 table.q { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
 /* Fixed columns so every provider's table lines up. */
-col.c-acct { width: 260px; } col.c-lim { width: 230px; } col.c-run { width: 200px; }
+col.c-acct { width: 260px; } col.c-lim { width: 230px; } col.c-run { width: 200px; } col.c-ext { width: 210px; }
 .q th { color: var(--muted); font-weight: 500; text-align: left; padding: 8px 18px 12px; white-space: nowrap; font-size: 14px; }
 .q th:first-child, .q td:first-child { padding-left: 24px; }
 .q th:last-child, .q td:last-child { padding-right: 24px; }
@@ -269,7 +269,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 
 @media (max-width: 1100px) { .stats { gap: 10px 28px; } .hero .big { font-size: 52px; } }
 @media (max-width: 1000px) {
-  col.c-acct { width: 190px; } col.c-lim { width: 160px; } col.c-run { width: 150px; } col.c-act { width: 52px; }
+  col.c-acct { width: 190px; } col.c-lim { width: 160px; } col.c-run { width: 150px; } col.c-ext { width: 170px; } col.c-act { width: 52px; }
   .q td { padding: 12px 10px; height: 80px; }
   .q th { padding: 8px 10px 10px; }
   .q th:first-child, .q td:first-child { padding-left: 30px; }
@@ -997,6 +997,7 @@ function accountsTable(v) {
   const shown = accounts.filter((a) => a.status !== "disabled");
   const openDisabled = !!state.openDisabled[v.provider];
   const collapsed = !!state.collapsed[v.provider];
+  const hasExtras = v.provider === "codex";
 
   const row = (a) => {
     const fa = fc.get(a.id);
@@ -1027,6 +1028,29 @@ function accountsTable(v) {
       runway = `<div class="runway">${main}${binding}${burn}</div>`;
     }
 
+    // Credits never expire and are spent once a plan window is used up;
+    // banked resets refill the plan windows on demand and do expire.
+    let extrasCell = "";
+    if (hasExtras) {
+      const x = a.extras;
+      let inner = `<span class="na">—</span>`;
+      if (x && (x.credits != null || x.bankedResets.length)) {
+        const credits = x.credits != null ? `<div class="main" title="Paid credits: kept until spent, used once a plan limit is used up">${esc(new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(x.credits))} <span style="font-weight:450;color:var(--ink-2)">credits</span></div>` : "";
+        const rs = x.bankedResets;
+        const list = rs.map((r) => `${r.title || "Full reset"} · ${r.expiresAt ? "expires " + when(r.expiresAt) : "no expiry"}`).join("\n");
+        let resets = `<div class="line muted">No banked resets</div>`;
+        if (rs.length) {
+          const next = rs[0].expiresAt;
+          const close = next && new Date(next) - Date.now() < 3 * DAY;
+          resets = `<div class="line" title="${esc(list)}">${rs.length} banked reset${rs.length === 1 ? "" : "s"}</div>` +
+            (next ? `<div class="line muted"${close ? ' style="color:var(--critical)"' : ""} title="${esc(list)}">${rs.length > 1 ? "Next expires" : "Expires"} ${esc(shortDate(next))} · ${esc(until(next))}</div>` : "");
+        }
+        inner = `<div class="runway">${credits}${resets}</div>`;
+      } else if (x && x.error) inner = `<span class="na" title="${esc(x.error)}">Unavailable</span>`;
+      else if (!x && a.status !== "disabled") inner = `<span class="na">Loading…</span>`;
+      extrasCell = `<td>${inner}</td>`;
+    }
+
     const refreshing = a.refreshing || (v.refreshingAll && a.status !== "disabled");
     const st = STATUS[a.status] || STATUS.active;
     // Errors get their own wrapping line so a narrow Account column never cuts them.
@@ -1044,11 +1068,11 @@ function accountsTable(v) {
         <div class="meta">${meta.join("<span>·</span>")}</div>
         ${errLine}${a.refreshError ? `<div class="err" title="${esc(who(a.refreshErrorDetail || a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
       ${winCells}
-      <td>${runway}</td>
+      <td>${runway}</td>${extrasCell}
       <td class="act keep">${a.status !== "disabled" ? `<button class="btn${refreshing ? " busy" : ""}" type="button" data-refresh="${esc(a.id)}" aria-label="${refreshing ? "Refreshing" : "Refresh quota for"} ${esc(who(a.displayLabel))}" ${refreshing ? "disabled" : ""}>${REFRESH_ICON}<span class="lbl">${refreshing ? "Refreshing…" : "Refresh quota"}</span></button>` : ""}</td>
     </tr>`;
   };
-  const cols = names.length + 3;
+  const cols = names.length + 3 + (hasExtras ? 1 : 0);
   let body = shown.map(row).join("");
   if (disabled.length) {
     body += `<tr class="fold"><td colspan="${cols}"><button type="button" data-fold aria-expanded="${openDisabled}">${disabled.length} disabled account${disabled.length === 1 ? "" : "s"} ${openDisabled ? "▾" : "▸"}</button></td></tr>`;
@@ -1061,7 +1085,7 @@ function accountsTable(v) {
   if (f.nextReset) summary.push(`<span class="muted num-t">Next reset +${pct(f.nextReset.delta, 0)} · ${esc(dayTime(f.nextReset.t))}</span>`);
   wrap.innerHTML = `<div class="acct-head"><span class="name">${providerIcon(v.provider)}${esc(providerName(v.provider))} <span class="muted" style="font-weight:450">${v.accounts.length}</span></span>${summary.join("")}<span class="grow"></span>` +
     `<button class="btn" type="button" data-collapse aria-expanded="${!collapsed}">${collapsed ? "Expand ▾" : "Collapse ▴"}</button></div>` +
-    (collapsed ? "" : `<div class="acct-scroll"><table class="q"><colgroup><col class="c-acct">${names.map(() => `<col class="c-lim">`).join("")}<col class="c-run"><col class="c-act"></colgroup><thead><tr><th>Account</th>${names.map((n) => `<th>${esc(windowLabel(n, true))}</th>`).join("")}<th>Runway</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`);
+    (collapsed ? "" : `<div class="acct-scroll"><table class="q"><colgroup><col class="c-acct">${names.map(() => `<col class="c-lim">`).join("")}<col class="c-run">${hasExtras ? `<col class="c-ext">` : ""}<col class="c-act"></colgroup><thead><tr><th>Account</th>${names.map((n) => `<th>${esc(windowLabel(n, true))}</th>`).join("")}<th>Runway</th>${hasExtras ? "<th>Credits &amp; resets</th>" : ""}<th></th></tr></thead><tbody>${body}</tbody></table></div>`);
   wrap.onclick = (e) => {
     const b = e.target.closest("button[data-refresh]");
     if (b) return refresh({ authID: b.dataset.refresh });

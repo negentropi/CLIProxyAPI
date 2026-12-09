@@ -23,7 +23,7 @@ func TestLocalOnlyGuard(t *testing.T) {
 		ID: "claude-a.json", Provider: "claude",
 		Metadata: map[string]any{"email": "a@example.com", "access_token": "sk-ant-oat-secret", "refresh_token": "rt-secret"},
 	}}
-	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), nil, fixedClock)
 
 	cases := []struct {
 		name    string
@@ -79,7 +79,7 @@ func TestSummaryEndpointShape(t *testing.T) {
 			"X-Codex-Primary-Used-Percent": "30", "X-Codex-Primary-Window-Minutes": "300",
 		}},
 	}}
-	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), nil, fixedClock)
 
 	req := httptest.NewRequest(http.MethodGet, "/insights/api/summary?range=30d", nil)
 	req.RemoteAddr = "127.0.0.1:1"
@@ -133,7 +133,7 @@ func TestRefreshEndpoint(t *testing.T) {
 		return nil
 	})
 	engine := gin.New()
-	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, nil, fixedClock)
 
 	post := func(body string, headers map[string]string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/insights/api/refresh", strings.NewReader(body))
@@ -192,7 +192,7 @@ func TestQuotaEndpointSeedsFromAuthSnapshot(t *testing.T) {
 		{ID: "claude-a.json", Provider: "claude"},
 	}
 	engine := gin.New()
-	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, newRefresher(nil), nil, fixedClock)
 
 	req := httptest.NewRequest(http.MethodGet, "/insights/api/quota?provider=codex&burn=1h&usage=2", nil)
 	req.RemoteAddr = "127.0.0.1:1"
@@ -268,7 +268,7 @@ func TestRefreshAllNeedsAQuotaProvider(t *testing.T) {
 	defer refresher.close()
 	auths := []*coreauth.Auth{{ID: "devin-a.json", Provider: "devin"}}
 	engine := gin.New()
-	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, fixedClock)
+	mount(engine, store, func() []*coreauth.Auth { return auths }, refresher, nil, fixedClock)
 	for _, body := range []string{`{"all":true}`, `{"all":true,"provider":"devin"}`} {
 		req := httptest.NewRequest(http.MethodPost, "/insights/api/refresh", strings.NewReader(body))
 		req.RemoteAddr, req.Host = "127.0.0.1:1", "127.0.0.1:8317"

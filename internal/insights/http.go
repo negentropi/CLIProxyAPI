@@ -67,12 +67,16 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string, l
 		return nil
 	}
 	refresher := newRefresher(verify)
-	mount(r, store, list, refresher, time.Now)
+	var extras *extrasCache
+	if manager != nil {
+		extras = newExtrasCache(codexExtrasFetcher(manager), time.Now)
+	}
+	mount(r, store, list, refresher, extras, time.Now)
 	mountLogin(r, login)
 	return &Service{store: store, refresher: refresher}
 }
 
-func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher *refresher, now func() time.Time) {
+func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher *refresher, extras *extrasCache, now func() time.Time) {
 	r.GET("/insights", localOnly, func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		c.Header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:")
@@ -86,7 +90,9 @@ func mount(r gin.IRoutes, store *Store, list func() []*coreauth.Auth, refresher 
 		c.Header("Cache-Control", "no-store")
 		auths := list()
 		store.seedFromAuth(auths)
-		c.JSON(http.StatusOK, store.QuotaView(parseQuotaQuery(c.Query), auths, refresher.state(), now()))
+		view := store.QuotaView(parseQuotaQuery(c.Query), auths, refresher.state(), now())
+		extras.decorate(&view, auths)
+		c.JSON(http.StatusOK, view)
 	})
 	r.POST("/insights/api/refresh", localOnly, sameOriginJSON, func(c *gin.Context) {
 		var body struct {

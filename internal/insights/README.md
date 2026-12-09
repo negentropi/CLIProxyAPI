@@ -77,7 +77,11 @@ its next reset, and its burn. An account is named by the `label` in its auth fil
 you set one, else by its email. Errors show a short reason ("Login expired — re-login");
 hover it for the raw message. Disabled accounts are folded into one row at the end and
 are never in the pool. Hover a row and clear its checkbox to leave it out of the pool.
-Collapse hides a provider's table. An account with no reading for the window is listed
+Collapse hides a provider's table. Codex rows add **Credits & resets**: the account's paid
+credit balance (kept until spent; Codex spends it once a plan limit is used up) and its
+banked full resets with when the next one expires, in red within 3 days (hover for each
+reset). The proxy reads them as that account from the same read-only endpoints the Codex
+client uses (`/wham/usage`, `/wham/rate-limit-reset-credits`), at most every 10 minutes. An account with no reading for the window is listed
 under the chart and is not counted, because its quota is unknown.
 
 ### Readings and their limits
