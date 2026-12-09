@@ -257,3 +257,38 @@ func TestForecastMeasuredBurn(t *testing.T) {
 		t.Errorf("pool with one fresh reading has %d measured accounts", only.MeasuredAccounts)
 	}
 }
+
+// A Max 5x account holds five Pro plans of quota, so the pool counts it as 500%:
+// a Pro at 50% left plus a Max 5x at 80% left is 450% of 600%, not 130% of 200%.
+func TestForecastWeightsAccountsByPlan(t *testing.T) {
+	reset := testNow.Add(3 * time.Hour)
+	accounts := []AccountSeries{
+		{ID: "pro", Weight: 1, Observations: []QuotaObservation{
+			obs("pro", testNow.Add(-3*time.Hour), 44, reset), obs("pro", testNow, 50, reset),
+		}},
+		{ID: "max", Weight: 5, Observations: []QuotaObservation{
+			obs("max", testNow.Add(-3*time.Hour), 17, reset), obs("max", testNow, 20, reset),
+		}},
+	}
+	f := forecastAt(accounts, 3*time.Hour, 1)
+
+	if f.Capacity != 600 || !near(f.Remaining, 450) || !near(f.BurnPerHour, 2+5) {
+		t.Fatalf("capacity %v remaining %v burn %v, want 600, 450, 7%%/h", f.Capacity, f.Remaining, f.BurnPerHour)
+	}
+	if v, ok := valueAt(f.Recorded, testNow); !ok || !near(v, 450) {
+		t.Errorf("recorded at now = %v, want 450", v)
+	}
+	// Just before the reset: pro 50-3*2=44, max (80-3*1)*5=385.
+	if v, ok := valueAt(f.Projected, reset.Add(-time.Second)); !ok || !near(v, 429) {
+		t.Errorf("projected before reset = %v, want 429", v)
+	}
+	if f.NextReset == nil || !near(f.NextReset.Delta, 56+115) {
+		t.Errorf("next reset = %+v, want +171%%", f.NextReset)
+	}
+	// Account rows stay in the account's own percent.
+	for _, a := range f.Accounts {
+		if a.ID == "max" && (!near(a.Remaining, 80) || !near(a.BurnPerHour, 1)) {
+			t.Errorf("max account = %+v, want its own 80%% left and 1%%/h", a)
+		}
+	}
+}

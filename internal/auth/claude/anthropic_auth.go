@@ -169,6 +169,9 @@ type OAuthProfile struct {
 	Organization struct {
 		UUID string `json:"uuid"`
 		Name string `json:"name"`
+		// RateLimitTier sizes the plan: "default_claude_ai" (Pro),
+		// "default_claude_max_5x", "default_claude_max_20x", team tiers.
+		RateLimitTier string `json:"rate_limit_tier"`
 	} `json:"organization"`
 }
 
@@ -468,6 +471,7 @@ func (o *ClaudeAuth) ExchangeCodeForTokens(ctx context.Context, code, state stri
 		if value := strings.TrimSpace(profile.Organization.Name); value != "" {
 			tokenData.OrganizationName = value
 		}
+		tokenData.RateLimitTier = strings.TrimSpace(profile.Organization.RateLimitTier)
 	}
 
 	// Create auth bundle.
@@ -601,6 +605,7 @@ func (o *ClaudeAuth) refreshTokensSingleFlight(ctx context.Context, refreshToken
 	tokenData.AccountUUID = profile.Account.UUID
 	tokenData.OrganizationUUID = profile.Organization.UUID
 	tokenData.OrganizationName = profile.Organization.Name
+	tokenData.RateLimitTier = profile.Organization.RateLimitTier
 	return tokenData, nil
 }
 
@@ -622,6 +627,7 @@ func (o *ClaudeAuth) CreateTokenStorage(bundle *ClaudeAuthBundle) *ClaudeTokenSt
 		AccountUUID:      bundle.TokenData.AccountUUID,
 		OrganizationUUID: bundle.TokenData.OrganizationUUID,
 		OrganizationName: bundle.TokenData.OrganizationName,
+		RateLimitTier:    bundle.TokenData.RateLimitTier,
 		DeviceIDs:        append([]string(nil), bundle.DeviceIDs...),
 		Expire:           bundle.TokenData.Expire,
 	}
@@ -691,6 +697,9 @@ func (o *ClaudeAuth) UpdateTokenStorage(storage *ClaudeTokenStorage, tokenData *
 	}
 	if tokenData.OrganizationName != "" {
 		storage.OrganizationName = tokenData.OrganizationName
+	}
+	if tokenData.RateLimitTier != "" {
+		storage.RateLimitTier = tokenData.RateLimitTier
 	}
 	storage.Expire = tokenData.Expire
 }

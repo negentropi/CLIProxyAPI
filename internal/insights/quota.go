@@ -128,6 +128,21 @@ func claudeClaimName(claim string) string {
 	return claim
 }
 
+// claudePlan reads the OAuth profile's rate_limit_tier ("default_claude_ai",
+// "default_claude_max_5x", "default_claude_max_20x") into a display name and
+// the plan's size in Pro plans. Other tiers, such as Team seats, count as one.
+func claudePlan(tier string) (string, float64) {
+	switch {
+	case strings.Contains(tier, "max_20x"):
+		return "Max 20x", 20
+	case strings.Contains(tier, "max_5x"):
+		return "Max 5x", 5
+	case tier == "default_claude_ai":
+		return "Pro", 1
+	}
+	return "", 1
+}
+
 func codexWindows(signals map[string]string, observedAt time.Time) ([]QuotaWindow, QuotaStatus) {
 	windows := []QuotaWindow{}
 	for key, value := range signals {

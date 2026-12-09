@@ -173,8 +173,13 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 	}
 	for _, a := range members {
 		quota := normalizeQuota(view.Provider, a.Quota)
+		plan, weight := quota.Plan, 1.0
+		if view.Provider == "claude" {
+			tier, _ := a.Metadata["rate_limit_tier"].(string)
+			plan, weight = claudePlan(tier)
+		}
 		row := QuotaAccount{
-			ID: a.ID, DisplayLabel: displayLabel(a), Plan: quota.Plan, Windows: []AccountWindow{},
+			ID: a.ID, DisplayLabel: displayLabel(a), Plan: plan, Windows: []AccountWindow{},
 			Excluded: q.Exclude[a.ID], Refreshing: refresh.inflight[a.ID],
 		}
 		if kind, email := a.AccountInfo(); kind == "oauth" {
@@ -211,7 +216,7 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 		}
 		if row.Status != "disabled" && !row.Excluded {
 			row.InPool = len(series[a.ID][view.Window]) > 0
-			in.Accounts = append(in.Accounts, AccountSeries{ID: a.ID, Observations: series[a.ID][view.Window]})
+			in.Accounts = append(in.Accounts, AccountSeries{ID: a.ID, Weight: weight, Observations: series[a.ID][view.Window]})
 		}
 		view.Accounts = append(view.Accounts, row)
 	}

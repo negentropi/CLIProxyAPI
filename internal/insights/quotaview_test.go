@@ -113,3 +113,32 @@ func TestQuotaAccountRunwayUsesEveryWindow(t *testing.T) {
 		t.Errorf("runway = %+v, want the weekly limit empty at now+27h", rw)
 	}
 }
+
+// The Claude plan tier from the OAuth profile names the row and weights the pool.
+func TestQuotaViewWeightsClaudePlans(t *testing.T) {
+	store := newStore("", fixedClock)
+	defer store.Close()
+	reset := testNow.Add(48 * time.Hour)
+	store.record([]QuotaObservation{
+		{T: testNow.Add(-time.Hour), AuthID: "pro.json", Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: 50, ResetsAt: &reset},
+		{T: testNow.Add(-time.Hour), AuthID: "max.json", Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: 20, ResetsAt: &reset},
+		{T: testNow.Add(-time.Hour), AuthID: "team.json", Provider: "claude", Window: "weekly", WindowMinutes: week, UsedPercent: 0, ResetsAt: &reset},
+	})
+	auths := []*coreauth.Auth{
+		{ID: "pro.json", Provider: "claude", Metadata: map[string]any{"rate_limit_tier": "default_claude_ai"}},
+		{ID: "max.json", Provider: "claude", Metadata: map[string]any{"rate_limit_tier": "default_claude_max_5x"}},
+		{ID: "team.json", Provider: "claude"},
+	}
+	v := store.QuotaView(parseQuotaQuery(func(k string) string { return map[string]string{"provider": "claude"}[k] }), auths, refreshState{}, testNow)
+
+	if v.Forecast.Capacity != 700 || v.Forecast.Remaining != 50+400+100 {
+		t.Errorf("pool %v of %v, want 550 of 700", v.Forecast.Remaining, v.Forecast.Capacity)
+	}
+	plans := map[string]string{}
+	for _, a := range v.Accounts {
+		plans[a.ID] = a.Plan
+	}
+	if plans["max.json"] != "Max 5x" || plans["pro.json"] != "Pro" || plans["team.json"] != "" {
+		t.Errorf("plans = %v, want Max 5x, Pro, and none for an unknown tier", plans)
+	}
+}

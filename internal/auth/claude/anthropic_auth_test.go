@@ -585,7 +585,7 @@ func TestFetchOAuthProfile(t *testing.T) {
 					StatusCode: http.StatusOK,
 					Body: io.NopCloser(strings.NewReader(`{
 						"account":{"uuid":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","email":"user@example.com"},
-						"organization":{"uuid":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","name":"Example Org"}
+						"organization":{"uuid":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","name":"Example Org","rate_limit_tier":"default_claude_max_5x"}
 					}`)),
 					Header:  make(http.Header),
 					Request: req,
@@ -601,7 +601,7 @@ func TestFetchOAuthProfile(t *testing.T) {
 	if profile.Account.UUID != "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" || profile.Account.Email != "user@example.com" {
 		t.Fatalf("account = %#v, want upstream profile account", profile.Account)
 	}
-	if profile.Organization.UUID != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || profile.Organization.Name != "Example Org" {
+	if profile.Organization.UUID != "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" || profile.Organization.Name != "Example Org" || profile.Organization.RateLimitTier != "default_claude_max_5x" {
 		t.Fatalf("organization = %#v, want upstream profile organization", profile.Organization)
 	}
 }

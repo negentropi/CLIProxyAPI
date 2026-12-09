@@ -23,6 +23,8 @@ type ClaudeTokenData struct {
 	OrganizationUUID string `json:"organization_uuid"`
 	// OrganizationName is the display name returned by OAuth.
 	OrganizationName string `json:"organization_name"`
+	// RateLimitTier is the organization's plan tier from the OAuth profile.
+	RateLimitTier string `json:"rate_limit_tier"`
 	// Expire is the timestamp of the token expiry.
 	Expire string `json:"expired"`
 }

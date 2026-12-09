@@ -19,8 +19,11 @@ type QuotaObservation struct {
 }
 
 // AccountSeries is one account's ascending observations of a single window kind.
+// Weight is the account's plan size in base plans (a Claude Max 5x is 5 Pro
+// plans), so the pool adds capacity, not account count. Zero means 1.
 type AccountSeries struct {
 	ID           string
+	Weight       float64
 	Observations []QuotaObservation
 }
 
@@ -107,10 +110,14 @@ type accountModel struct {
 	burn   float64 // measured percent per hour
 	r0     float64
 	reset  time.Time // first reset after now; zero when unknown
+	weight float64   // pool percent per account percent
 }
 
 func newAccountModel(series AccountSeries, in ForecastInput) *accountModel {
-	a := &accountModel{id: series.ID, obs: series.Observations, now: in.Now}
+	a := &accountModel{id: series.ID, obs: series.Observations, now: in.Now, weight: series.Weight}
+	if a.weight <= 0 {
+		a.weight = 1
+	}
 	last := a.obs[len(a.obs)-1]
 	a.period = time.Duration(last.WindowMinutes) * time.Minute
 	a.burn = a.drainOver(in.Now.Add(-in.Burn), in.Now) / in.Burn.Hours()
@@ -311,21 +318,23 @@ func (a *accountModel) resets(from, to time.Time) []accountReset {
 			continue
 		}
 		last = r
-		out = append(out, accountReset{t: r, delta: 100 - a.recordedAt(r.Add(-time.Nanosecond)), id: a.id})
+		out = append(out, accountReset{t: r, delta: (100 - a.recordedAt(r.Add(-time.Nanosecond))) * a.weight, id: a.id})
 	}
 	a.segments(to, func(start, stop time.Time, _ float64) bool {
 		if stop.Equal(to) || stop.Before(from) {
 			return true
 		}
 		before := a.projectedAt(stop.Add(-time.Nanosecond))
-		out = append(out, accountReset{t: stop, delta: 100 - before, id: a.id, proj: true})
+		out = append(out, accountReset{t: stop, delta: (100 - before) * a.weight, id: a.id, proj: true})
 		return true
 	})
 	return out
 }
 
 // Forecast models the pool of accounts that share one window kind. Accounts
-// without observations are listed as unknown and left out of the pool.
+// without observations are listed as unknown and left out of the pool. Pool
+// figures are weighted by plan size; per-account figures stay in the account's
+// own percent.
 func Forecast(in ForecastInput) PoolForecast {
 	out := PoolForecast{
 		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Resets: []ResetEvent{},
@@ -354,10 +363,10 @@ func Forecast(in ForecastInput) PoolForecast {
 	}
 
 	horizonEnd := in.Now.Add(in.Horizon)
-	out.Capacity = 100 * float64(len(models))
 	for _, m := range models {
-		out.Remaining += m.r0
-		out.BurnPerHour += m.burn
+		out.Capacity += 100 * m.weight
+		out.Remaining += m.r0 * m.weight
+		out.BurnPerHour += m.burn * m.weight
 		af := AccountForecast{ID: m.id, Remaining: m.r0, BurnPerHour: m.burn, ObservedAt: m.obs[len(m.obs)-1].T, Measured: m.measured(in.Burn)}
 		if af.Measured {
 			out.MeasuredAccounts++
@@ -392,17 +401,17 @@ func Forecast(in ForecastInput) PoolForecast {
 		if t.After(in.Now) {
 			for _, m := range models {
 				v := m.projectedAt(t)
-				p.Remaining += v
+				p.Remaining += v * m.weight
 				if v > 0 {
-					p.Drain += m.rate
+					p.Drain += m.rate * m.weight
 				}
 			}
 			out.Projected = append(out.Projected, p)
 			continue
 		}
 		for _, m := range models {
-			p.Remaining += m.recordedAt(t)
-			p.Drain += m.drainOver(t.Add(-in.Burn), t) / in.Burn.Hours()
+			p.Remaining += m.recordedAt(t) * m.weight
+			p.Drain += m.drainOver(t.Add(-in.Burn), t) / in.Burn.Hours() * m.weight
 		}
 		out.Recorded = append(out.Recorded, p)
 		if t.Equal(in.Now) {
@@ -410,7 +419,7 @@ func Forecast(in ForecastInput) PoolForecast {
 			proj.Drain = 0
 			for _, m := range models {
 				if m.r0 > 0 {
-					proj.Drain += m.rate
+					proj.Drain += m.rate * m.weight
 				}
 			}
 			out.Projected = append(out.Projected, proj)
