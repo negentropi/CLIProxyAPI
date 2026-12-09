@@ -579,7 +579,7 @@ func (m *Manager) availableAuthsForRouteModelForRequest(ctx context.Context, aut
 		checkModel := m.selectionModelForAuth(candidate, routeModel)
 		blocked, reason, next := isAuthBlockedForModelForRequest(ctx, candidate, checkModel, now, clientHeaders...)
 		if !blocked {
-			priority := authPriority(candidate)
+			priority := selectionPriority(candidate, now)
 			availableByPriority[priority] = append(availableByPriority[priority], candidate)
 			continue
 		}

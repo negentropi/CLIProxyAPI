@@ -477,7 +477,7 @@ func collectAvailableByPriorityForRequest(ctx context.Context, auths []*Auth, mo
 		candidate := auths[i]
 		blocked, reason, next := isAuthBlockedForModelForRequest(ctx, candidate, model, now, clientHeaders...)
 		if !blocked {
-			priority := authPriority(candidate)
+			priority := selectionPriority(candidate, now)
 			available[priority] = append(available[priority], candidate)
 			continue
 		}
@@ -595,10 +595,13 @@ func highestPriorityAuths(auths []*Auth) []*Auth {
 	if len(auths) <= 1 {
 		return auths
 	}
+	now := time.Now()
+	priorities := make([]int, len(auths))
 	bestPriority := 0
 	bestCount := 0
-	for _, auth := range auths {
-		priority := authPriority(auth)
+	for i, auth := range auths {
+		priority := selectionPriority(auth, now)
+		priorities[i] = priority
 		switch {
 		case bestCount == 0 || priority > bestPriority:
 			bestPriority = priority
@@ -611,8 +614,8 @@ func highestPriorityAuths(auths []*Auth) []*Auth {
 		return auths
 	}
 	highest := make([]*Auth, 0, bestCount)
-	for _, auth := range auths {
-		if authPriority(auth) == bestPriority {
+	for i, auth := range auths {
+		if priorities[i] == bestPriority {
 			highest = append(highest, auth)
 		}
 	}

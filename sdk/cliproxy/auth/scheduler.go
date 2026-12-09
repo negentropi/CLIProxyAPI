@@ -85,6 +85,9 @@ type scheduledAuth struct {
 	auth        *Auth
 	state       scheduledState
 	nextRetryAt time.Time
+	// reserveUntil is set while the auth's plan quota is spent (see
+	// planQuotaSpentUntil): it stays ready but ranks below every priority.
+	reserveUntil time.Time
 }
 
 // readyBucket keeps the ready views for one priority level.
@@ -1211,6 +1214,7 @@ func (m *modelScheduler) upsertEntryLocked(meta *scheduledAuthMeta, now time.Tim
 	}
 	previousState := entry.state
 	previousNextRetryAt := entry.nextRetryAt
+	previousReserveUntil := entry.reserveUntil
 	previousPriority := 0
 	previousWebsocketEnabled := false
 	if entry.meta != nil {
@@ -1221,6 +1225,7 @@ func (m *modelScheduler) upsertEntryLocked(meta *scheduledAuthMeta, now time.Tim
 	entry.meta = meta
 	entry.auth = meta.auth
 	entry.nextRetryAt = time.Time{}
+	entry.reserveUntil = planQuotaSpentUntil(meta.auth, now)
 	blocked, reason, next := isAuthBlockedForModel(meta.auth, m.modelKey, now)
 	switch {
 	case !blocked:
@@ -1235,7 +1240,7 @@ func (m *modelScheduler) upsertEntryLocked(meta *scheduledAuthMeta, now time.Tim
 		entry.nextRetryAt = next
 	}
 
-	if ok && previousState == entry.state && previousNextRetryAt.Equal(entry.nextRetryAt) && previousPriority == meta.priority && previousWebsocketEnabled == meta.websocketEnabled {
+	if ok && previousState == entry.state && previousNextRetryAt.Equal(entry.nextRetryAt) && previousReserveUntil.Equal(entry.reserveUntil) && previousPriority == meta.priority && previousWebsocketEnabled == meta.websocketEnabled {
 		return
 	}
 	m.rebuildIndexesLocked()
@@ -1291,6 +1296,13 @@ func (m *modelScheduler) promoteExpiredLocked(now time.Time) {
 		return
 	}
 	changed := m.demoteExpiredTokensLocked(now)
+	for _, entry := range m.entries {
+		// A plan window has reset: the auth leaves the credits reserve.
+		if entry != nil && !entry.reserveUntil.IsZero() && !entry.reserveUntil.After(now) {
+			entry.reserveUntil = time.Time{}
+			changed = true
+		}
+	}
 	for _, entry := range m.blocked {
 		if entry == nil || entry.auth == nil {
 			continue
@@ -1581,6 +1593,9 @@ func (m *modelScheduler) rebuildIndexesLocked() {
 		switch entry.state {
 		case scheduledStateReady:
 			priority := entry.meta.priority
+			if !entry.reserveUntil.IsZero() {
+				priority -= creditsReservePriorityOffset
+			}
 			priorityBuckets[priority] = append(priorityBuckets[priority], entry)
 		case scheduledStateCooldown, scheduledStateBlocked:
 			m.blocked = append(m.blocked, entry)
