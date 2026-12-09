@@ -322,6 +322,11 @@ func (a *accountModel) resets(from, to time.Time) []accountReset {
 		if r.Before(from) || r.After(to) || r.After(a.now) || !r.After(o.T) || absDuration(r.Sub(last)) < resetTolerance {
 			continue
 		}
+		// A later reading can replace the window before it resets (a plan
+		// change moves the reset); then this reset never happened.
+		if held, _ := a.heldAt(r.Add(-time.Nanosecond)); held.ResetsAt == nil || absDuration(held.ResetsAt.Sub(r)) >= resetTolerance {
+			continue
+		}
 		last = r
 		out = append(out, accountReset{t: r, delta: (100 - a.recordedAt(r.Add(-time.Nanosecond))) * a.weight, id: a.id})
 	}

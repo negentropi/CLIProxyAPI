@@ -292,3 +292,20 @@ func TestForecastWeightsAccountsByPlan(t *testing.T) {
 		}
 	}
 }
+
+// A window can be replaced before it resets (a plan change moves the reset).
+// The old reset never happens, so it must not show as a recorded "+N%" jump.
+func TestForecastSupersededResetIsNotRecorded(t *testing.T) {
+	oldReset, newReset := testNow.Add(-2*time.Hour), testNow.Add(20*time.Hour)
+	a := AccountSeries{ID: "a", Observations: []QuotaObservation{
+		obs("a", testNow.Add(-20*time.Hour), 20, oldReset),
+		obs("a", testNow.Add(-10*time.Hour), 8, newReset),
+		obs("a", testNow.Add(-time.Hour), 100, newReset),
+	}}
+	f := forecastAt([]AccountSeries{a}, 3*time.Hour, 1)
+	for _, r := range f.Resets {
+		if !r.Projected && absDuration(r.T.Sub(oldReset)) < time.Minute {
+			t.Errorf("recorded reset at the superseded %v: %+v", oldReset, r)
+		}
+	}
+}
