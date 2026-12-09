@@ -41,15 +41,29 @@ Pick the window (5-hour, 7-day, or a model-specific 7-day limit) on the pool car
   "Not enough history" until the readings cover that window, and "2 of 4 measured"
   while only some accounts' readings do.
 
-The dotted **Learned** line is a second prediction that learns from past usage. For
-each account it averages how much quota went in each hour of the day over the last 28
-days of readings, with weekdays and weekends kept apart once each has at least 3 days,
-and plays those habits forward through each reset. It sees quiet nights and busy
-afternoons that the current burn cannot. The legend says how many days it learned from,
-and hovering the chart shows its value next to the projection. Future usage does not
-change it. In a backtest on a month of real readings, its 3-day forecast of the 7-day
-limit was off by about half as much as the current-burn projection; for the next few
-hours the two are about even.
+The dotted **Learned** line is a second prediction that learns from past usage:
+
+- It learns what you use, not what one account used. It adds up the whole pool's
+  usage (plan sizes applied) for each hour of the day over the last 28 days, weekdays
+  and weekends apart once each has at least 3 days.
+- Recent days count more: a day from a week ago counts half as much as today, so a
+  rising or falling trend shows up within days instead of being averaged away.
+- It spreads that usage over the accounts that still have quota, as the router does.
+  When one account runs out, the others take over its share, and each account refills
+  at its reset.
+- The shaded band runs from a quiet day (10th percentile) to a busy day (90th
+  percentile) of that history, as if every day ahead were like that. It appears once
+  there are 5 whole days of history.
+
+The legend shows how much a typical day uses. Hovering the chart shows the learned value
+and the band next to the projection. Future usage does not change it.
+
+How good is it? In a backtest on readings from Nov 24 to Dec 9, 2026, one week ahead the
+Claude pool line was off by about 18 points (the current-burn projection: 71), and the
+band held the real value 100% of the time. Codex usage was burstier and growing fast:
+one week ahead its line was off by about 590 points of 2100 (current burn: 930), and the
+band held the real value only about half the time. Read the band, not the line, when
+usage comes in bursts.
 
 The projection drains each account at its own burn rate, times the Future usage setting
 (half, same as now, or double). An account stops at 0% and refills at each reset. The

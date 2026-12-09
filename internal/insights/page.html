@@ -758,6 +758,8 @@ function poolChart(el, v) {
   // Learned shares the projection's sample times, so it joins on t.
   const learned = f.learned.map((p) => ({ t: new Date(p.t).getTime(), v: drain ? p.drain : p.remaining, p }));
   const learnedAt = new Map(learned.map((d) => [d.t, d.p]));
+  const band = drain ? [] : f.learnedRange.map((r) => ({ t: new Date(r.t).getTime(), lo: r.low, hi: r.high }));
+  const bandAt = new Map(band.map((b) => [b.t, b]));
   const W = Math.max(340, el.clientWidth);
   const H = Math.round(Math.min(440, Math.max(340, W * 0.3)));
   const m = { l: 58, r: 8, t: 34, b: 50 };
@@ -822,6 +824,11 @@ function poolChart(el, v) {
   if (proj.length >= 2) {
     if (!drain) svg += `<path d="${area(proj)}" fill="url(#pfill-${id})"/>`;
     svg += `<path d="${path(proj)}" fill="none" stroke="var(--series)" stroke-width="2" stroke-dasharray="6 5" stroke-linejoin="round" opacity="0.9"/>`;
+  }
+  if (band.length >= 2 && band.some((b) => b.hi - b.lo > max * 0.005)) {
+    const top = band.map((b, i) => (i ? "L" : "M") + x(b.t).toFixed(1) + "," + y(b.hi).toFixed(1)).join("");
+    const bottom = band.slice().reverse().map((b) => "L" + x(b.t).toFixed(1) + "," + y(b.lo).toFixed(1)).join("");
+    svg += `<path d="${top}${bottom}Z" fill="var(--series)" opacity="0.12"/>`;
   }
   if (learned.length >= 2) {
     svg += `<path d="${path(learned)}" fill="none" stroke="var(--series)" stroke-width="2.5" stroke-dasharray="0.1 5" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>`;
@@ -898,9 +905,9 @@ function poolChart(el, v) {
   const key = document.createElement("div");
   key.className = "chart-key";
   const projNote = `Projected: each account drains at ${state.usage === "1" ? "its" : state.usage === "2" ? "double its" : "half its"} ${v.burn} burn and refills to 100% at each reset.` + (f.measuredAccounts === f.accounts.length ? "" : f.measuredAccounts ? ` Only ${f.measuredAccounts} of ${f.accounts.length} accounts have a measured burn; the rest assume no further usage.` : " No burn is measured yet, so this assumes no further usage.");
-  const learnedNote = `Learned: each account burns at its average for that hour of the day over the last ${f.learnedDays} days of readings (weekdays and weekends apart once there are enough of each), and refills to 100% at each reset. Not changed by Future usage.`;
+  const learnedNote = `Learned: your whole pool's usage for each hour of the day over the last ${f.learnedDays} days, recent days counting more (a week ago counts half), weekdays and weekends apart once there are enough of each. A typical day uses about ${pct(f.learnedPerDay, 0)}. Requests are spread over accounts with quota left, as the router does, and accounts refill at each reset. The shaded band runs from a quiet day to a busy day of that history, repeated every day. Not changed by Future usage.`;
   key.innerHTML = `<b>Pool</b><span><i class="key-line"></i>Recorded</span><span title="${esc(projNote)}"><i class="key-line dash"></i>Projected${f.measuredAccounts === f.accounts.length ? "" : f.measuredAccounts ? " · partly assumes no further usage" : " · assumes no further usage"}</span>` +
-    (learned.length >= 2 ? `<span title="${esc(learnedNote)}"><i class="key-line dot"></i>Learned from ${f.learnedDays} ${f.learnedDays === 1 ? "day" : "days"}</span>` : "");
+    (learned.length >= 2 ? `<span title="${esc(learnedNote)}"><i class="key-line dot"></i>Learned · ~${pct(f.learnedPerDay, 0)}/day from ${f.learnedDays} ${f.learnedDays === 1 ? "day" : "days"}${band.length ? " · band: quiet to busy days" : ""}</span>` : "");
   el.append(key);
   if (f.unknown.length) {
     const note = document.createElement("div");
@@ -943,7 +950,8 @@ function poolChart(el, v) {
     tip.innerHTML = `<div class="t">${esc(when(best.t))}${best.proj ? " · projected" : ""}</div>` +
       `<div class="row"><i class="key-line${best.proj ? " dash" : ""}"></i><span>Remaining</span><b>${pct(best.p.remaining, 0)} <span style="color:var(--muted);font-weight:500">of ${pct(f.capacity, 0)}</span></b></div>` +
       `<div class="row"><span></span><span>Drain</span><b>${rate(best.p.drain)}</b></div>` +
-      (best.proj && learnedAt.has(best.t) ? `<div class="row"><i class="key-line dot"></i><span>Learned</span><b>${drain ? rate(learnedAt.get(best.t).drain) : pct(learnedAt.get(best.t).remaining, 0)}</b></div>` : "");
+      (best.proj && learnedAt.has(best.t) ? `<div class="row"><i class="key-line dot"></i><span>Learned</span><b>${drain ? rate(learnedAt.get(best.t).drain) : pct(learnedAt.get(best.t).remaining, 0)}</b></div>` +
+        (!drain && bandAt.has(best.t) ? `<div class="row"><span></span><span>Busy to quiet</span><b>${pct(bandAt.get(best.t).lo, 0)} – ${pct(bandAt.get(best.t).hi, 0)}</b></div>` : "") : "");
     place(bx * (rect.width / W), rect);
   });
   hit.addEventListener("pointerleave", hide);

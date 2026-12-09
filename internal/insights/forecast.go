@@ -45,6 +45,13 @@ type PoolPoint struct {
 	Drain     float64   `json:"drain"`
 }
 
+// LearnedRange is the learned projection's spread at one instant.
+type LearnedRange struct {
+	T    time.Time `json:"t"`
+	Low  float64   `json:"low"`
+	High float64   `json:"high"`
+}
+
 // ResetEvent is one or more accounts returning to 100% at the same moment.
 type ResetEvent struct {
 	T         time.Time `json:"t"`
@@ -70,16 +77,20 @@ type AccountForecast struct {
 // PoolForecast is the recorded and projected remaining capacity of a pool of
 // accounts that share one window kind.
 type PoolForecast struct {
-	Capacity       float64           `json:"capacity"`
-	Remaining      float64           `json:"remaining"`
-	BurnPerHour    float64           `json:"burnPerHour"`
-	Recorded       []PoolPoint       `json:"recorded"`
-	Projected      []PoolPoint       `json:"projected"`
-	// Learned is a second projection that burns each account at its usual
-	// rate for that hour of the day (see learnProfile) instead of its current
-	// burn. LearnedDays is how many days of history it learned from.
-	Learned     []PoolPoint `json:"learned"`
-	LearnedDays int         `json:"learnedDays"`
+	Capacity    float64     `json:"capacity"`
+	Remaining   float64     `json:"remaining"`
+	BurnPerHour float64     `json:"burnPerHour"`
+	Recorded    []PoolPoint `json:"recorded"`
+	Projected   []PoolPoint `json:"projected"`
+	// Learned is a second projection driven by the pool's learned demand
+	// (see learnPoolDemand) instead of the current burn, served the way the
+	// router spreads requests. LearnedRange bounds it by the quietest and
+	// busiest recent weeks. LearnedDays is how much history it learned from,
+	// LearnedPerDay the pool percent a typical day uses.
+	Learned        []PoolPoint       `json:"learned"`
+	LearnedRange   []LearnedRange    `json:"learnedRange"`
+	LearnedDays    int               `json:"learnedDays"`
+	LearnedPerDay  float64           `json:"learnedPerDay"`
 	Resets         []ResetEvent      `json:"resets"`
 	PoolEmptyAt    *time.Time        `json:"poolEmptyAt,omitempty"`
 	FirstEmptyAt   *time.Time        `json:"firstEmptyAt,omitempty"`
@@ -347,7 +358,7 @@ func (a *accountModel) resets(from, to time.Time) []accountReset {
 // own percent.
 func Forecast(in ForecastInput) PoolForecast {
 	out := PoolForecast{
-		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Learned: []PoolPoint{}, Resets: []ResetEvent{},
+		Recorded: []PoolPoint{}, Projected: []PoolPoint{}, Learned: []PoolPoint{}, LearnedRange: []LearnedRange{}, Resets: []ResetEvent{},
 		Accounts: []AccountForecast{}, Unknown: []string{},
 		HorizonSeconds: int64(in.Horizon.Seconds()), HorizonEnd: in.Now.Add(in.Horizon).UTC(),
 	}
@@ -406,22 +417,25 @@ func Forecast(in ForecastInput) PoolForecast {
 		out.Resets = resets
 	}
 
-	learned := make([][]learnedSegment, len(models))
-	for i, m := range models {
-		learned[i] = m.learnedPath(m.learnProfile(), in.To)
+	demand, days := learnPoolDemand(models, in.Now)
+	out.LearnedDays = days
+	for hr := range 24 {
+		out.LearnedPerDay += (5*demand.rate[0][hr] + 2*demand.rate[1][hr]) / 7
 	}
-	out.LearnedDays = int(math.Min(learnSpan.Hours(), in.Now.Sub(*out.HistoryStart).Hours()) / 24)
+	var learned, learnedLow, learnedHigh []learnedPoint
+	if in.To.After(in.Now) {
+		learned = simulateDemand(models, demand, 1, in.Now, in.To)
+		learnedLow = simulateDemand(models, demand, demand.low, in.Now, in.To)
+		learnedHigh = simulateDemand(models, demand, demand.high, in.Now, in.To)
+	}
 
 	for _, t := range sampleTimes(in, out.Resets, out.HistoryStart) {
 		p := PoolPoint{T: t}
-		if !t.Before(in.Now) && in.To.After(in.Now) {
-			lp := PoolPoint{T: t}
-			for i, m := range models {
-				v, rate := learnedAt(learned[i], t)
-				lp.Remaining += v * m.weight
-				lp.Drain += rate * m.weight
-			}
-			out.Learned = append(out.Learned, lp)
+		if !t.Before(in.Now) && learned != nil {
+			l := learnedAt(learned, t)
+			out.Learned = append(out.Learned, PoolPoint{T: t, Remaining: l.remaining, Drain: l.drain})
+			// Busier use leaves less: the high-demand run is the range's low end.
+			out.LearnedRange = append(out.LearnedRange, LearnedRange{T: t, Low: learnedAt(learnedHigh, t).remaining, High: learnedAt(learnedLow, t).remaining})
 		}
 		if t.After(in.Now) {
 			for _, m := range models {
