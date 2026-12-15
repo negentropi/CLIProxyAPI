@@ -313,6 +313,11 @@ func (s *Store) observe(readings []QuotaObservation) []QuotaObservation {
 }
 
 func sameReading(a, b QuotaObservation) bool {
+	// An untouched window's reset slides with the clock (Antigravity reports
+	// "now + 5h"), so two unused readings are the same whatever their resets say.
+	if a.UsedPercent == 0 && b.UsedPercent == 0 {
+		return true
+	}
 	if a.UsedPercent != b.UsedPercent || (a.ResetsAt == nil) != (b.ResetsAt == nil) {
 		return false
 	}

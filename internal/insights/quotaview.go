@@ -134,8 +134,9 @@ type AccountWindow struct {
 	ResetPassed   bool       `json:"resetPassed"`
 }
 
-// quotaProviders are the providers whose headers carry plan quota.
-var quotaProviders = []string{"claude", "codex"}
+// quotaProviders are the providers with plan quota: read off response
+// headers, polled from a read-only endpoint, or both.
+var quotaProviders = []string{"claude", "codex", "antigravity"}
 
 // QuotaView assembles the pool forecast and account rows for one provider.
 func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshState, now time.Time) QuotaView {

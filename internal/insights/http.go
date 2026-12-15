@@ -50,12 +50,28 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string, l
 		}
 		return manager.List()
 	}
-	// Refresh reuses the operator verification path: an isolated session and a
-	// minimal prompt pinned to one account. Its response headers update the
-	// auth's quota snapshot, which is recorded as a reading.
+	// Refresh reads a provider's read-only quota endpoint when it has one, and
+	// records the result. Otherwise it reuses the operator verification path:
+	// an isolated session and a minimal prompt pinned to one account, whose
+	// response headers update the auth's quota snapshot.
+	probes := probesFor(manager)
 	verify := func(ctx context.Context, authID string) error {
 		if manager == nil {
 			return errors.New("auth manager is not available")
+		}
+		a, ok := manager.GetByID(authID)
+		if !ok {
+			return errors.New("account not found")
+		}
+		provider := strings.ToLower(strings.TrimSpace(a.Provider))
+		if read := probes[provider]; read != nil {
+			now := time.Now()
+			quota, err := read(ctx, a, now)
+			if err != nil {
+				return errors.New(coreauth.SanitizeRenewalMessage(err.Error()))
+			}
+			store.record(readingsOf(a.ID, provider, quota, now))
+			return nil
 		}
 		updated, err := manager.VerifyInference(ctx, authID, "")
 		if updated != nil {
@@ -72,6 +88,9 @@ func Register(r gin.IRoutes, manager *coreauth.Manager, configFilePath string, l
 		extras = newExtrasCache(codexExtrasFetcher(manager), time.Now)
 	}
 	mount(r, store, list, refresher, extras, time.Now)
+	if manager != nil {
+		go refresher.poll(pollDelay, pollInterval, func() map[string][]string { return pollTargets(list(), probes) })
+	}
 	mountLogin(r, login)
 	return &Service{store: store, refresher: refresher}
 }

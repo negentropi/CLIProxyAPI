@@ -211,7 +211,7 @@ func TestQuotaEndpointSeedsFromAuthSnapshot(t *testing.T) {
 	if f.Capacity != 100 || f.Remaining != 70 || len(f.Unknown) != 1 || f.Unknown[0] != "codex-new.json" {
 		t.Errorf("forecast capacity %v remaining %v unknown %v", f.Capacity, f.Remaining, f.Unknown)
 	}
-	if len(view.Accounts) != 2 || len(view.Providers) != 2 {
+	if len(view.Accounts) != 2 || len(view.Providers) != len(quotaProviders) {
 		t.Fatalf("accounts %d providers %v", len(view.Accounts), view.Providers)
 	}
 	for _, a := range view.Accounts {

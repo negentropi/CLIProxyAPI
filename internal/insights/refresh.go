@@ -130,3 +130,24 @@ func (r *refresher) close() {
 	r.mu.Unlock()
 	r.wg.Wait()
 }
+
+// poll sweeps targets (account IDs by provider) after delay and then every
+// interval until close, so quota history keeps growing with no page open and
+// no traffic through the proxy. A provider still sweeping is skipped.
+func (r *refresher) poll(delay, interval time.Duration, targets func() map[string][]string) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		for provider, ids := range targets() {
+			if err := r.refreshAll(provider, ids); err != nil && !errors.Is(err, errRefreshAllBusy) {
+				return
+			}
+		}
+		timer.Reset(interval)
+	}
+}

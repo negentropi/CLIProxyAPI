@@ -24,7 +24,7 @@
   --serious: #d9682f;
   --critical: #d03b3b;
   --other: #b9b8b1;
-  --claude: #c8603c;
+  --claude: #c8603c; --antigravity: #3b78e7;
   --codex: #4767b8;
   --hatch: rgba(17, 17, 16, 0.10);
   --pfill: 0.12; --pfill-flat: 0.05;
@@ -41,7 +41,7 @@
     --grid: rgba(255, 255, 255, 0.055); --axis: rgba(255, 255, 255, 0.14); --ring: rgba(255, 255, 255, 0.11);
     --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --other: #5b5a55;
     --warning: #e0a12a; --critical: #e5604f;
-    --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
+    --claude: #d97757; --codex: #8aa2dc; --antigravity: #6ea0f7; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
     --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
     --shadow: none; --tip-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -54,7 +54,7 @@
   --grid: rgba(255, 255, 255, 0.055); --axis: rgba(255, 255, 255, 0.14); --ring: rgba(255, 255, 255, 0.11);
   --accent: #3987e5; --accent-wash: rgba(57, 135, 229, 0.12); --other: #5b5a55;
   --warning: #e0a12a; --critical: #e5604f;
-  --claude: #d97757; --codex: #8aa2dc; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
+  --claude: #d97757; --codex: #8aa2dc; --antigravity: #6ea0f7; --hatch: rgba(255, 255, 255, 0.06); --pfill: 0.16; --pfill-flat: 0.08;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
   --shadow: none; --tip-shadow: 0 10px 32px rgba(0, 0, 0, 0.55);
@@ -344,7 +344,7 @@ const store = {
 };
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const POLL_MS = 30000, BUSY_POLL_MS = 3000;
-const QUOTA_PROVIDERS = ["claude", "codex"];
+const QUOTA_PROVIDERS = ["claude", "codex", "antigravity"];
 const RANGES = ["24h", "7d", "30d", "90d"];
 const SLOTS = 8;
 
@@ -530,7 +530,7 @@ function renderCount() {
 }
 
 function providerCounts() {
-  const counts = { claude: 0, codex: 0 };
+  const counts = { claude: 0, codex: 0, antigravity: 0 };
   for (const v of Object.values(state.quota)) for (const p of v.providers || []) counts[p.name] = p.accounts;
   if (state.summary) {
     for (const p of QUOTA_PROVIDERS) counts[p] = Math.max(counts[p], state.summary.accounts.filter((a) => a.provider === p).length);
