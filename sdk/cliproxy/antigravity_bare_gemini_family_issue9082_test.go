@@ -1,6 +1,7 @@
 package cliproxy
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -221,6 +222,7 @@ func TestAntigravityBareGeminiFamilyHTTPStreamEndToEndIssue9082(t *testing.T) {
 	svc.WaitAntigravityProbes()
 
 	apiServer := api.NewServer(cfg, manager, access.NewManager(), filepath.Join(cfg.AuthDir, "config.yaml"))
+	t.Cleanup(func() { _ = apiServer.Stop(context.Background()) }) // flushes insights before TempDir removal
 	httpHandler := apiServer.Handler()
 
 	// 1. /v1beta/models lists the bare Gemini family ID.
@@ -479,6 +481,7 @@ func TestAntigravityBareGeminiFamilyReviewRegressionsIssue9082(t *testing.T) {
 		}
 
 		apiServer := api.NewServer(cfg, manager, access.NewManager(), filepath.Join(cfg.AuthDir, "config.yaml"))
+		t.Cleanup(func() { _ = apiServer.Stop(context.Background()) }) // flushes insights before TempDir removal
 		httpHandler := apiServer.Handler()
 
 		popCaptured := func(label string) ojson.Result {

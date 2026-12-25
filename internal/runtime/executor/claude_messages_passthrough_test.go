@@ -368,3 +368,38 @@ func TestApplyClaudeCloakThinkingDisplay(t *testing.T) {
 		})
 	}
 }
+
+// Without allow-newer-native a client from the next release line is restamped
+// as the baseline, and models that need the newer version reject it.
+func TestClaudeAllowNewerNativeKeepsClientVersion(t *testing.T) {
+	const clientUA = "claude-cli/2.2.0 (external, t3-code, agent-sdk/0.4.0)"
+	for _, tc := range []struct {
+		allow string
+		keep  bool
+	}{{"false", false}, {"true", true}} {
+		cfg, err := config.ParseConfigBytes([]byte("claude-header-defaults:\n  native-entrypoints: [\"t3-code\"]\n  allow-newer-native: " + tc.allow + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{"Execute", "ExecuteStream"} {
+			t.Run(tc.allow+"/"+method, func(t *testing.T) {
+				doc := ojson.NewDocString(`{"model":"claude-fable-5-2","system":[{"type":"text","text":"x-anthropic-billing-header: cc_version=2.2.0.abc; cc_entrypoint=t3-code;"},{"type":"text","text":"native instructions"}],"messages":[{"role":"user","content":"hello"}]}`)
+				if errSet := doc.Set("metadata.user_id", claudeNativeHelperUserID); errSet != nil {
+					t.Fatal(errSet)
+				}
+				req := cliproxyexecutor.Request{Model: "claude-fable-5-2", Payload: doc.Bytes()}
+				opts := cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatClaude, Headers: buildIssue8671NativeHeaders(clientUA)}
+				auth := directClaudeOAuthAuth()
+				auth.ID = "allow-newer-" + tc.allow + method
+				body, headers := captureClaudeIssue7000(t, NewClaudeExecutor(cfg), auth, req, opts, method)
+				if got := headers.Get("User-Agent"); (got == clientUA) != tc.keep {
+					t.Errorf("User-Agent = %q, want client version kept = %v", got, tc.keep)
+				}
+				billing := ojson.GetBytes(body, "system.0.text").String()
+				if got := strings.Contains(billing, "cc_version=2.2.0."); got != tc.keep {
+					t.Errorf("billing = %q, want client version kept = %v", billing, tc.keep)
+				}
+			})
+		}
+	}
+}
