@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 )
 
@@ -51,5 +52,16 @@ func TestVerifyInferenceTreatsBudgetStopAsSuccess(t *testing.T) {
 				t.Fatal("a budget stop must mark the credential verified")
 			}
 		})
+	}
+}
+
+// Checking a Claude account needs a yes or no, not an answer: without a cap the
+// translator asks for the model's full output allowance.
+func TestVerifyInferencePayloadCapsClaudeAndCodex(t *testing.T) {
+	for provider, want := range map[string]int64{"claude": 16, "codex": 16, "antigravity": 0} {
+		payload := buildVerifyInferencePayload(provider, "m")
+		if got := ojson.GetBytes(payload, "max_output_tokens").Int(); got != want {
+			t.Errorf("%s max_output_tokens = %d, want %d", provider, got, want)
+		}
 	}
 }

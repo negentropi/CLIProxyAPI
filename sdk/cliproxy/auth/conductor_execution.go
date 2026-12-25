@@ -4922,10 +4922,12 @@ func resolveVerifyInferenceRouteModel(auth *Auth, provider, model string) (strin
 func buildVerifyInferencePayload(provider, verifyModel string) []byte {
 	doc := ojson.NewDocString(`{"model":"","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"ping"}]}],"store":false}`)
 	_ = doc.Set("model", verifyModel)
-	if provider == "codex" {
+	if provider == "codex" || provider == "claude" {
 		// Codex upstreams reject integer max_output_tokens below 16, so the minimal
-		// verification budget must sit at that floor. Other providers omit
-		// max_output_tokens to avoid rejecting or truncating thinking models.
+		// verification budget must sit at that floor. Claude would otherwise default
+		// to the model's full output allowance; a reply cut off at the cap still
+		// proves the credential works (see verificationStoppedAtTokenLimit). Other
+		// providers omit max_output_tokens to avoid rejecting thinking models.
 		_ = doc.Set("max_output_tokens", 16)
 	}
 	return doc.Bytes()
