@@ -662,6 +662,9 @@ upstream:
     #   # Optional inclusive native client minimum, independent of the outbound fingerprint.
     #   # Use X.Y.Z in the user-agent's major/minor line. Invalid or mismatched values use the default.
     #   min-native-version: "2.1.321"
+    #   # Also pass through verified native clients from a newer major/minor line than user-agent
+    #   # (e.g. 2.2.x with a 2.1.x baseline) instead of restamping them. Default false.
+    #   allow-newer-native: true
     #   package-version: "0.128.0"
     #   runtime-version: "v26.12.1"
     #   os: "MacOS"

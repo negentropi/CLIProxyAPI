@@ -201,7 +201,8 @@ func (c ClaudeConfig) SessionDatePinRetention() time.Duration {
 
 // ClaudeHeaderDefaults configures the measured Claude Code software baseline.
 // MinNativeVersion overrides the native client floor within the UserAgent's major/minor
-// line without changing the outbound baseline. Stabilized profiles pin software, OS,
+// line without changing the outbound baseline. AllowNewerNative also accepts native
+// clients from later major/minor lines than the baseline. Stabilized profiles pin software, OS,
 // and Arch to the configured values. Timeout remains a fallback.
 // NativeEntrypoints extends the built-in native Claude Code entrypoint allowlist.
 // AnthropicBetaStrip and AnthropicBetaAppend are exact-name operator overrides applied
@@ -210,6 +211,7 @@ func (c ClaudeConfig) SessionDatePinRetention() time.Duration {
 type ClaudeHeaderDefaults struct {
 	UserAgent              string   `yaml:"user-agent" json:"user-agent"`
 	MinNativeVersion       string   `yaml:"min-native-version" json:"min-native-version,omitempty"`
+	AllowNewerNative       bool     `yaml:"allow-newer-native,omitempty" json:"allow-newer-native,omitempty"`
 	PackageVersion         string   `yaml:"package-version" json:"package-version"`
 	RuntimeVersion         string   `yaml:"runtime-version" json:"runtime-version"`
 	OS                     string   `yaml:"os" json:"os"`

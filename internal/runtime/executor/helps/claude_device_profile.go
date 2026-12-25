@@ -238,10 +238,11 @@ func shouldUpgradeClaudeDeviceProfile(candidate, current ClaudeDeviceProfile) bo
 }
 
 // plausibleClaudeCLIVersion checks the incoming version before any device profile
-// pinning. A configured minimum never changes the baseline's release line.
+// pinning. A configured minimum never changes the baseline's release line; only
+// allow-newer-native admits later ones.
 func plausibleClaudeCLIVersion(candidate, baseline claudeCLIVersion, cfg *config.Config) bool {
 	if candidate.major != baseline.major || candidate.minor != baseline.minor {
-		return false
+		return cfg != nil && cfg.ClaudeHeaderDefaults.AllowNewerNative && candidate.Compare(baseline) > 0
 	}
 	floor := baseline.patch
 	// Preserve compatibility with clients accepted before these baseline upgrades.

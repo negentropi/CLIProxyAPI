@@ -648,3 +648,35 @@ func TestExplicit351BaselinePreserves321CompatibilityFloor(t *testing.T) {
 		t.Fatalf("plausibleClaudeDeviceProfileBaseline(2.1.331, 2.1.351) = false, want true")
 	}
 }
+
+func TestClaudeAllowNewerNative(t *testing.T) {
+	payload := claudeCodeDetectionPayload(validClaudeCodeMetadataUserID)
+	for _, tc := range []struct {
+		client, allow string
+		want          bool
+	}{
+		{"2.2.0", "false", false},
+		{"2.2.0", "true", true},
+		{"3.0.1", "true", true},
+		{"2.0.999", "true", false},
+		{"2.1.100", "true", false},
+	} {
+		t.Run(tc.client+"/"+tc.allow, func(t *testing.T) {
+			cfg, err := config.ParseConfigBytes([]byte("claude-header-defaults:\n  native-entrypoints: [\"t3-code\"]\n  allow-newer-native: " + tc.allow + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, entrypoint := range []string{"cli", "t3-code, agent-sdk/0.4.0"} {
+				headers := confirmedClaudeCodeHeaders()
+				headers.Set("User-Agent", "claude-cli/"+tc.client+" (external, "+entrypoint+")")
+				if got := DetectClaudeCodeRequest(headers, payload, false, cfg).Confirmed; got != tc.want {
+					t.Errorf("%s: Confirmed = %v, want %v", entrypoint, got, tc.want)
+				}
+				headers.Del("X-App")
+				if DetectClaudeCodeRequest(headers, payload, false, cfg).Confirmed {
+					t.Errorf("%s: a version match must not bypass the other native signals", entrypoint)
+				}
+			}
+		})
+	}
+}
