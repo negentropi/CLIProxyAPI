@@ -2051,7 +2051,7 @@ func applyClaudeHeadersWithDeviceProfile(
 		attrs = auth.Attributes
 	}
 	util.ApplyCustomHeadersFromAttrs(r, attrs, incomingHeaders)
-	if outboundVersion, okOutboundVersion := helps.ParseClaudeCodeVersion(r.Header.Get("User-Agent")); !okOutboundVersion || outboundVersion < 345 {
+	if !helps.ClaudeCodeSendsRequestClass(r.Header.Get("User-Agent")) {
 		r.Header.Del("X-Claude-1P-Request-Class")
 	}
 	// Custom credential headers are a configuration escape hatch for third-party

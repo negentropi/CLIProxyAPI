@@ -97,15 +97,17 @@ func (p ClaudeDeviceProfile) Entrypoint() string {
 	return entrypoint
 }
 
-// Version returns the semantic version string (e.g. "2.1.354") from the profile's User-Agent.
-func ParseClaudeCodeVersion(userAgent string) (int, bool) {
-	version, ok := parseClaudeCodeUserAgent(userAgent)
-	if !ok || version.version.major != 2 || version.version.minor != 1 {
-		return 0, false
-	}
-	return version.version.patch, true
+// claudeRequestClassVersion is the first release that sends X-Claude-1P-Request-Class.
+var claudeRequestClassVersion = claudeCLIVersion{major: 2, minor: 1, patch: 345}
+
+// ClaudeCodeSendsRequestClass reports whether the Claude Code release named by
+// userAgent sends X-Claude-1P-Request-Class, on any release line.
+func ClaudeCodeSendsRequestClass(userAgent string) bool {
+	parsed, ok := parseClaudeCodeUserAgent(userAgent)
+	return ok && parsed.version.Compare(claudeRequestClassVersion) >= 0
 }
 
+// Version returns the semantic version string (e.g. "2.1.354") from the profile's User-Agent.
 func (p ClaudeDeviceProfile) Version() string {
 	if p.hasVersion {
 		return strconv.Itoa(p.version.major) + "." + strconv.Itoa(p.version.minor) + "." + strconv.Itoa(p.version.patch)

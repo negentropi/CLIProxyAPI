@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
@@ -25,6 +26,7 @@ func TestApplyClaudeHeadersUsesMeasuredBaseline351RequestClass(t *testing.T) {
 }
 
 func TestApplyClaudeHeadersRequestClassPatchBoundaries(t *testing.T) {
+	cfg := &config.Config{ClaudeHeaderDefaults: config.ClaudeHeaderDefaults{AllowNewerNative: true}}
 	for _, tc := range []struct {
 		version string
 		want1P  string
@@ -34,6 +36,8 @@ func TestApplyClaudeHeadersRequestClassPatchBoundaries(t *testing.T) {
 		{version: "2.1.346", want1P: "main"},
 		{version: "2.1.351", want1P: "main"},
 		{version: "2.1.354", want1P: "main"},
+		{version: "2.2.0", want1P: "main"},
+		{version: "3.0.0", want1P: "main"},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
 			auth := &cliproxyauth.Auth{ID: "baseline-" + tc.version, Metadata: map[string]any{"access_token": "sk-ant-oat01-baseline"}}
@@ -41,7 +45,7 @@ func TestApplyClaudeHeadersRequestClassPatchBoundaries(t *testing.T) {
 			body := []byte(`{"model":"claude-opus-5","messages":[{"role":"user","content":"hi"}]}`)
 			incoming := http.Header{"User-Agent": {"claude-cli/" + tc.version + " (external, cli)"}}
 
-			if errApply := applyClaudeHeaders(req, auth, "sk-ant-oat01-baseline", false, nil, body, nil, incoming, true); errApply != nil {
+			if errApply := applyClaudeHeaders(req, auth, "sk-ant-oat01-baseline", false, nil, body, cfg, incoming, true); errApply != nil {
 				t.Fatalf("applyClaudeHeaders() error = %v", errApply)
 			}
 			if got := req.Header.Get("X-Claude-1P-Request-Class"); got != tc.want1P {
