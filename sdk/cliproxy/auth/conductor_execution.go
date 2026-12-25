@@ -4898,12 +4898,31 @@ func selectVerifyInferenceModel(models []*registry.ModelInfo) string {
 	}
 }
 
+// newestClaudeHaiku picks the cheapest current Claude model for an account check.
+// Claude checks are capped, so thinking support does not matter, and following
+// the newest release avoids retired models that stay in the catalogue.
+func newestClaudeHaiku(models []*registry.ModelInfo) string {
+	newest, created := "", int64(-1)
+	for _, info := range models {
+		if info != nil && strings.HasPrefix(info.ID, "claude-haiku-") && info.Created > created {
+			newest, created = info.ID, info.Created
+		}
+	}
+	return newest
+}
+
 func resolveVerifyInferenceRouteModel(auth *Auth, provider, model string) (string, error) {
 	if routeModel := strings.TrimSpace(model); routeModel != "" {
 		return routeModel, nil
 	}
 	if auth != nil {
-		if selected := selectVerifyInferenceModel(registry.GetGlobalRegistry().GetModelsForClient(auth.ID)); selected != "" {
+		models := registry.GetGlobalRegistry().GetModelsForClient(auth.ID)
+		if provider == "claude" {
+			if haiku := newestClaudeHaiku(models); haiku != "" {
+				return haiku, nil
+			}
+		}
+		if selected := selectVerifyInferenceModel(models); selected != "" {
 			return selected, nil
 		}
 	}

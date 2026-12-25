@@ -65,3 +65,15 @@ func TestVerifyInferencePayloadCapsClaudeAndCodex(t *testing.T) {
 		}
 	}
 }
+
+// The only Claude model without thinking is a retired one, so the general
+// preference for non-thinking models made every Claude account check fail.
+func TestVerifyInferenceChecksClaudeOnNewestHaiku(t *testing.T) {
+	const authID = "claude-check-model"
+	registry.GetGlobalRegistry().RegisterClient(authID, "claude", registry.GetClaudeModels())
+	t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(authID) })
+	got, err := resolveVerifyInferenceRouteModel(&Auth{ID: authID, Provider: "claude"}, "claude", "")
+	if err != nil || got != "claude-haiku-5-5" {
+		t.Fatalf("model = %q, %v, want claude-haiku-5-5", got, err)
+	}
+}
