@@ -69,11 +69,21 @@ func TestVerifyInferencePayloadCapsClaudeAndCodex(t *testing.T) {
 // The only Claude model without thinking is a retired one, so the general
 // preference for non-thinking models made every Claude account check fail.
 func TestVerifyInferenceChecksClaudeOnNewestHaiku(t *testing.T) {
-	const authID = "claude-check-model"
-	registry.GetGlobalRegistry().RegisterClient(authID, "claude", registry.GetClaudeModels())
-	t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(authID) })
-	got, err := resolveVerifyInferenceRouteModel(&Auth{ID: authID, Provider: "claude"}, "claude", "")
-	if err != nil || got != "claude-haiku-5-5" {
-		t.Fatalf("model = %q, %v, want claude-haiku-5-5", got, err)
+	for name, prefix := range map[string]string{"plain": "", "forced prefix": "team/"} {
+		t.Run(name, func(t *testing.T) {
+			authID := "claude-check-model-" + prefix
+			var models []*registry.ModelInfo
+			for _, info := range registry.GetClaudeModels() {
+				published := *info
+				published.ID = prefix + info.ID
+				models = append(models, &published)
+			}
+			registry.GetGlobalRegistry().RegisterClient(authID, "claude", models)
+			t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(authID) })
+			got, err := resolveVerifyInferenceRouteModel(&Auth{ID: authID, Provider: "claude"}, "claude", "")
+			if want := prefix + "claude-haiku-5-5"; err != nil || got != want {
+				t.Fatalf("model = %q, %v, want %s", got, err, want)
+			}
+		})
 	}
 }

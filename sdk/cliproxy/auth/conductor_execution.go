@@ -4904,7 +4904,12 @@ func selectVerifyInferenceModel(models []*registry.ModelInfo) string {
 func newestClaudeHaiku(models []*registry.ModelInfo) string {
 	newest, created := "", int64(-1)
 	for _, info := range models {
-		if info != nil && strings.HasPrefix(info.ID, "claude-haiku-") && info.Created > created {
+		if info == nil {
+			continue
+		}
+		// An account's model prefix publishes the id as "prefix/claude-haiku-...".
+		name := info.ID[strings.LastIndex(info.ID, "/")+1:]
+		if strings.HasPrefix(name, "claude-haiku-") && info.Created > created {
 			newest, created = info.ID, info.Created
 		}
 	}
