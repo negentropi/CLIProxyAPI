@@ -1547,29 +1547,36 @@ func (m *modelScheduler) highestReadyPriorityLocked(preferWebsocket bool, predic
 	if m == nil {
 		return 0, false
 	}
-	if preferWebsocket {
-		// When downstream is websocket and Codex supports websocket transport, prefer websocket-enabled
-		// credentials even if they are in a lower priority tier than HTTP-only credentials.
-		for _, priority := range m.priorityOrder {
-			bucket := m.readyByPriority[priority]
-			if bucket == nil {
-				continue
-			}
-			if bucket.ws.pickFirst(predicate) != nil {
-				return priority, true
-			}
-		}
-	}
+	bestPriority := 0
+	var best *scheduledAuth
 	for _, priority := range m.priorityOrder {
 		bucket := m.readyByPriority[priority]
 		if bucket == nil {
 			continue
 		}
-		if bucket.all.pickFirst(predicate) != nil {
-			return priority, true
+		if best = bucket.all.pickFirst(predicate); best != nil {
+			bestPriority = priority
+			break
 		}
 	}
-	return 0, false
+	if best == nil {
+		return 0, false
+	}
+	if preferWebsocket {
+		// When downstream is websocket and Codex supports websocket transport, prefer websocket-enabled
+		// credentials even if they are in a lower priority tier than HTTP-only credentials. Never reach
+		// into the credits reserve for one while a credential with plan quota is ready.
+		for _, priority := range m.priorityOrder {
+			bucket := m.readyByPriority[priority]
+			if bucket == nil {
+				continue
+			}
+			if entry := bucket.ws.pickFirst(predicate); entry != nil && entry.reserveUntil.IsZero() == best.reserveUntil.IsZero() {
+				return priority, true
+			}
+		}
+	}
+	return bestPriority, true
 }
 
 // pickReadyAtPriorityLocked selects the next ready auth from a specific priority bucket.

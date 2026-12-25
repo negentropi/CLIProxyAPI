@@ -1463,6 +1463,7 @@ func schedulerAuthCandidates(auths []*Auth) []pluginapi.SchedulerAuthCandidate {
 	if len(auths) == 0 {
 		return nil
 	}
+	now := time.Now()
 	out := make([]pluginapi.SchedulerAuthCandidate, 0, len(auths))
 	for _, auth := range auths {
 		if auth == nil {
@@ -1471,7 +1472,7 @@ func schedulerAuthCandidates(auths []*Auth) []pluginapi.SchedulerAuthCandidate {
 		out = append(out, pluginapi.SchedulerAuthCandidate{
 			ID:         auth.ID,
 			Provider:   strings.ToLower(strings.TrimSpace(auth.Provider)),
-			Priority:   authPriority(auth),
+			Priority:   selectionPriority(auth, now),
 			Status:     string(auth.Status),
 			Attributes: SchedulerSafeAttributes(auth.Attributes),
 		})

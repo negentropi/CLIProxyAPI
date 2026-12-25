@@ -2915,6 +2915,7 @@ func sessionBindingAdvisorCandidates(auths []*Auth) []pluginapi.SchedulerAuthCan
 	if len(auths) == 0 {
 		return nil
 	}
+	now := time.Now()
 	out := make([]pluginapi.SchedulerAuthCandidate, 0, len(auths))
 	for _, auth := range auths {
 		if auth == nil {
@@ -2931,7 +2932,7 @@ func sessionBindingAdvisorCandidates(auths []*Auth) []pluginapi.SchedulerAuthCan
 		out = append(out, pluginapi.SchedulerAuthCandidate{
 			ID:       id,
 			Provider: provider,
-			Priority: authPriority(auth),
+			Priority: selectionPriority(auth, now),
 		})
 	}
 	if len(out) == 0 {

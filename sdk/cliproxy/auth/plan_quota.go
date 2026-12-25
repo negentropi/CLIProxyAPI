@@ -9,8 +9,9 @@ import (
 
 // creditsReservePriorityOffset moves an account whose plan quota is spent
 // below every configured priority, so it is picked only when nothing with
-// plan quota left can serve the request.
-const creditsReservePriorityOffset = 1 << 24
+// plan quota left can serve the request. It is as large as a 32-bit int allows
+// without overflowing for ordinary priorities.
+const creditsReservePriorityOffset = 1 << 30
 
 // planQuotaSpentUntil reports when an account's plan quota comes back, if the
 // last observed headers show an account-wide window fully used that has not

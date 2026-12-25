@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
 
 // codexAuth is a Codex account whose last response reported its weekly
@@ -111,5 +112,80 @@ func TestSchedulerPinnedSpentAccountStaysUsable(t *testing.T) {
 		if err != nil || got == nil || got.ID != "pro-spent" {
 			t.Errorf("%s: pinned pick = %v, %v, want pro-spent", name, got, err)
 		}
+	}
+}
+
+// A spent account configured above every other one must still rank last in the
+// lists plugins choose from: they narrow by the priority they are given.
+func TestPluginCandidatesRankSpentAccountLast(t *testing.T) {
+	spent := codexAuth("pro-spent", 100, 20*time.Hour)
+	spent.Attributes = map[string]string{"priority": "10"}
+	fresh := codexAuth("plus-fresh", 0, 7*24*time.Hour)
+	auths := []*Auth{spent, fresh}
+
+	manager := NewManager(nil, nil, nil)
+	manager.RegisterExecutor(&continuityTestExecutor{provider: "codex"})
+	for _, auth := range auths {
+		if _, err := manager.Register(context.Background(), auth); err != nil {
+			t.Fatalf("register %s: %v", auth.ID, err)
+		}
+	}
+	var continuity []pluginapi.SchedulerAuthCandidate
+	for _, c := range manager.buildCodexContinuityCandidates(context.Background(), []string{"codex"}, "", cliproxyexecutor.Options{}, 0, false, 0, time.Now()) {
+		continuity = append(continuity, pluginapi.SchedulerAuthCandidate{ID: c.ID, Priority: c.Priority})
+	}
+	for name, candidates := range map[string][]pluginapi.SchedulerAuthCandidate{
+		"scheduler":       schedulerAuthCandidates(auths),
+		"session advisor": sessionBindingAdvisorCandidates(auths),
+		"continuity":      continuity,
+	} {
+		priorities := map[string]int{}
+		for _, c := range candidates {
+			priorities[c.ID] = c.Priority
+		}
+		if len(priorities) != 2 || priorities["plus-fresh"] <= priorities["pro-spent"] {
+			t.Errorf("%s priorities = %v, want plus-fresh above pro-spent", name, priorities)
+		}
+	}
+}
+
+// WebSocket clients prefer WebSocket accounts across priorities, but not at the
+// price of spending credits while another account has plan quota left.
+func TestSchedulerWebsocketPreferenceKeepsCreditsInReserve(t *testing.T) {
+	t.Parallel()
+	ctx := cliproxyexecutor.WithDownstreamWebsocket(context.Background())
+	ws := func(auth *Auth) *Auth {
+		auth.Attributes = map[string]string{"websockets": "true"}
+		return auth
+	}
+	above := func(auth *Auth) *Auth {
+		auth.Attributes = map[string]string{"priority": "10"}
+		return auth
+	}
+	for name, tc := range map[string]struct {
+		auths []*Auth
+		want  string
+	}{
+		"fresh http beats spent ws":  {[]*Auth{ws(codexAuth("spent-ws", 100, time.Hour)), codexAuth("fresh-http", 0, time.Hour)}, "fresh-http"},
+		"fresh ws beats higher http": {[]*Auth{ws(codexAuth("fresh-ws", 0, time.Hour)), above(codexAuth("fresh-http", 0, time.Hour))}, "fresh-ws"},
+		"all spent still prefers ws": {[]*Auth{ws(codexAuth("spent-ws", 100, time.Hour)), above(codexAuth("spent-http", 100, time.Hour))}, "spent-ws"},
+		"spent ws serves when alone": {[]*Auth{ws(codexAuth("spent-ws", 100, time.Hour))}, "spent-ws"},
+	} {
+		for strategy, selector := range map[string]Selector{"round-robin": &RoundRobinSelector{}, "weighted": &WeightedRoundRobinSelector{}, "fill-first": &FillFirstSelector{}} {
+			got, err := newSchedulerForTest(selector, tc.auths...).pickSingle(ctx, "codex", "", cliproxyexecutor.Options{}, nil)
+			if err != nil || got == nil || got.ID != tc.want {
+				t.Errorf("%s, %s: pick = %v, %v, want %s", name, strategy, got, err, tc.want)
+			}
+		}
+	}
+}
+
+// The reserve ranks below configured priorities far beyond everyday values.
+func TestSpentAccountRanksBelowLargePriorities(t *testing.T) {
+	t.Parallel()
+	spent := codexAuth("pro-spent", 100, 20*time.Hour)
+	spent.Attributes = map[string]string{"priority": "20000000"}
+	if counts := pickIDs(t, newSchedulerForTest(&RoundRobinSelector{}, spent, codexAuth("plus-fresh", 0, time.Hour)), 2); counts["plus-fresh"] != 2 {
+		t.Fatalf("picks = %v, want plus-fresh", counts)
 	}
 }
