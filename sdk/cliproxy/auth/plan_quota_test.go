@@ -96,3 +96,20 @@ func TestPlanQuotaSpentUntilIgnoresModelWindowsAndUnknownResets(t *testing.T) {
 		t.Errorf("claude weekly spent until %v, want %v", until, time.Unix(reset, 0))
 	}
 }
+
+// A request pinned to a spent account still runs on it: the reserve only
+// reorders free choices. Weighted routing looks the account up by its bucket.
+func TestSchedulerPinnedSpentAccountStaysUsable(t *testing.T) {
+	t.Parallel()
+	for name, selector := range map[string]Selector{"weighted": &WeightedRoundRobinSelector{}, "round-robin": &RoundRobinSelector{}} {
+		scheduler := newSchedulerForTest(selector,
+			codexAuth("pro-spent", 100, 20*time.Hour),
+			&Auth{ID: "claude-fresh", Provider: "claude"},
+		)
+		opts := cliproxyexecutor.Options{Metadata: map[string]any{cliproxyexecutor.PinnedAuthMetadataKey: "pro-spent"}}
+		got, _, err := scheduler.pickMixed(context.Background(), []string{"codex", "claude"}, "", opts, nil)
+		if err != nil || got == nil || got.ID != "pro-spent" {
+			t.Errorf("%s: pinned pick = %v, %v, want pro-spent", name, got, err)
+		}
+	}
+}

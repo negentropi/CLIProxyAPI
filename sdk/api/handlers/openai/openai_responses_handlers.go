@@ -9,18 +9,20 @@ package openai
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 
+	"github.com/MoeForge/moego/json"
 	"github.com/MoeForge/moego/ojson"
+	"github.com/MoeForge/moego/regexp"
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/client/codex/optimize-multi-agent-v2"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/codexvideo"
+	internalconfig "github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	. "github.com/router-for-me/CLIProxyAPI/v8/internal/constant"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/httpwire"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
@@ -298,7 +300,7 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 		f.dataFrames++
 		return frame
 	}
-	payloadType := ojson.GetBytesNoCopy(payload, "type").String()
+	payloadType := strings.TrimSpace(ojson.GetBytesNoCopy(payload, "type").String())
 	if f.shouldFilterPrivateEvent(streamEvent, payloadType) {
 		return nil
 	}
@@ -308,16 +310,22 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 
 	f.dataFrames++
 
-	if responsesSSEErrorEvent(payloadType) || responsesSSEPayloadHasError(payload) {
+	if responsesSSEErrorEvent(payloadType) || responsesSSEPayloadHasErrorForEvent(streamEvent, payload) {
 		if payloadType != "" {
 			f.lastEvent = sanitizeResponsesStreamEventName(payloadType)
+		}
+		if payloadType == "response.incomplete" && (streamEvent == "" || streamEvent == payloadType) {
+			if refusal := sanitizeResponsesContentFilterRefusal(payload); refusal != nil {
+				f.terminalEvent = payloadType
+				return responsesSSEFrameWithData(frame, refusal)
+			}
 		}
 		return f.repairErrorPayload(payload)
 	}
 	eventType := payloadType
-	if responsesSSETerminalEvent(streamEvent) {
+	if eventType == "" {
 		eventType = streamEvent
-	} else if eventType == "" {
+	} else if responsesSSEErrorEvent(streamEvent) && (responsesSSETypeDenotesError(payloadType) || responsesSSETerminalEvent(payloadType)) {
 		eventType = streamEvent
 	}
 	if eventType != "" {
@@ -339,13 +347,36 @@ func (f *responsesSSEFramer) repairFrame(frame []byte) []byte {
 			return responsesSSEFrameWithData(frame, repaired)
 		}
 	}
+	if responsesSSETerminalEvent(streamEvent) && !responsesSSETerminalEvent(eventType) {
+		return responsesSSEFrameWithEvent(frame, eventType)
+	}
 	return frame
+}
+
+// sanitizeResponsesContentFilterRefusal keeps the incomplete turn intact on SSE
+// and WebSocket. Only accept the code/message pair, never an explicit failure.
+func sanitizeResponsesContentFilterRefusal(payload []byte) []byte {
+	doc := ojson.NewDoc(payload)
+	response := doc.Get("response")
+	if response.Get("status").Str != "incomplete" || response.Get("incomplete_details.reason").Str != "content_filter" {
+		return nil
+	}
+	if doc.Get("error").Type != ojson.Null || doc.Get("body.error").Type != ojson.Null || (doc.Get("code").Exists() && doc.Get("message").Exists()) {
+		return nil
+	}
+	details := response.Get("error").Map()
+	if len(details) != 2 || details["code"].Str == "" || details["message"].Str == "" {
+		return nil
+	}
+	_ = doc.Set("response.error.code", sanitizeResponsesStreamErrorNode(details["code"].Str))
+	_ = doc.Set("response.error.message", sanitizeResponsesStreamErrorNode(details["message"].Str))
+	return doc.Bytes()
 }
 
 func responsesSSEPayloadErrorMessage(payload []byte) *interfaces.ErrorMessage {
 	status := http.StatusBadGateway
-	var candidatesBuf [6]ojson.Result
-	candidates := ojson.GetManyBytesNoCopy(candidatesBuf[:0], payload, "status", "status_code", "error.status", "error.status_code", "response.error.status", "response.error.status_code")
+	var candidatesBuf [10]ojson.Result
+	candidates := ojson.GetManyBytesNoCopy(candidatesBuf[:0], payload, "status", "status_code", "error.status", "error.status_code", "response.error.status", "response.error.status_code", "body.status", "body.status_code", "body.error.status", "body.error.status_code")
 	foundStatus := false
 	for _, res := range candidates {
 		candidate := int(res.Int())
@@ -386,18 +417,32 @@ func responsesAnnotateImageGenerationComplexityPayload(payload []byte) []byte {
 }
 
 func responsesSSEPayloadErrorStatus(payload []byte) int {
-	var fieldsBuf [4]ojson.Result
-	fields := ojson.GetManyBytesNoCopy(fieldsBuf[:0], payload, "error.type", "response.error.type", "error.code", "response.error.code")
-	errorType := strings.ToLower(strings.TrimSpace(fields[0].String()))
-	if errorType == "" {
-		errorType = strings.ToLower(strings.TrimSpace(fields[1].String()))
+	var fieldsBuf [8]ojson.Result
+	fields := ojson.GetManyBytesNoCopy(fieldsBuf[:0], payload, "error.type", "response.error.type", "body.error.type", "type", "error.code", "response.error.code", "body.error.code", "code")
+	errorType := ""
+	for _, f := range fields[:4] {
+		candidate := strings.ToLower(strings.TrimSpace(f.String()))
+		if candidate != "" && candidate != "error" && candidate != "response.failed" && candidate != "response.error" {
+			errorType = candidate
+			break
+		}
 	}
-	errorCode := strings.ToLower(strings.TrimSpace(fields[2].String()))
-	if errorCode == "" {
-		errorCode = strings.ToLower(strings.TrimSpace(fields[3].String()))
+	errorCode := ""
+	for _, f := range fields[4:] {
+		candidate := strings.ToLower(strings.TrimSpace(f.String()))
+		if candidate != "" {
+			errorCode = candidate
+			break
+		}
 	}
 	switch {
-	case errorCode == "cyber_policy":
+	case errorCode == "cyber_policy",
+		errorCode == "cyber_policy_violation",
+		errorCode == "bio_policy",
+		errorCode == "misalignment_policy_violation",
+		errorCode == "invalid_prompt",
+		errorCode == "content_policy_violation",
+		errorCode == "image_content_policy_violation":
 		return http.StatusBadRequest
 	case errorType == "not_found_error", errorCode == "not_found", errorCode == "model_not_found":
 		return http.StatusNotFound
@@ -407,7 +452,7 @@ func responsesSSEPayloadErrorStatus(payload []byte) int {
 		return http.StatusForbidden
 	case errorType == "rate_limit_error", errorCode == "rate_limit_exceeded":
 		return http.StatusTooManyRequests
-	case errorType == "invalid_request_error", errorType == "bad_request_error", errorType == "image_generation_user_error", errorCode == "invalid_value", errorCode == "invalid_request_error":
+	case errorType == "invalid_request", errorType == "invalid_request_error", errorType == "bad_request_error", errorType == "image_generation_user_error", errorCode == "invalid_value", errorCode == "invalid_request_error":
 		return http.StatusBadRequest
 	default:
 		return http.StatusBadGateway
@@ -474,15 +519,46 @@ func responsesSSETerminalEvent(eventType string) bool {
 	}
 }
 
+func responsesSSETypeDenotesError(eventType string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(eventType))
+	if trimmed == "" {
+		return false
+	}
+	return responsesSSEErrorEvent(trimmed) ||
+		trimmed == "invalid_request" ||
+		strings.HasSuffix(trimmed, "_error") ||
+		strings.HasSuffix(trimmed, ".error")
+}
+
+func responsesSSECanInferBodyError(streamEvent, payloadType string) bool {
+	if s := strings.TrimSpace(streamEvent); s != "" && !responsesSSETypeDenotesError(s) {
+		return false
+	}
+	if p := strings.TrimSpace(payloadType); p != "" && !responsesSSETypeDenotesError(p) {
+		return false
+	}
+	return true
+}
+
 func responsesSSEPayloadHasError(payload []byte) bool {
-	var fieldsBuf [4]ojson.Result
-	fields := ojson.GetManyBytesNoCopy(fieldsBuf[:0], payload, "error", "response.error", "code", "message")
+	return responsesSSEPayloadHasErrorForEvent("", payload)
+}
+
+func responsesSSEPayloadHasErrorForEvent(streamEvent string, payload []byte) bool {
+	var fieldsBuf [6]ojson.Result
+	fields := ojson.GetManyBytesNoCopy(fieldsBuf[:0], payload, "error", "response.error", "body.error", "code", "message", "type")
 	for _, result := range fields[:2] {
 		if result.Exists() && result.Type != ojson.Null {
 			return true
 		}
 	}
-	return fields[2].Exists() && fields[3].Exists()
+	if fields[2].Exists() && fields[2].Type != ojson.Null {
+		if !(fields[2].Type == ojson.String && strings.TrimSpace(fields[2].String()) == "") &&
+			responsesSSECanInferBodyError(streamEvent, fields[5].String()) {
+			return true
+		}
+	}
+	return fields[3].Exists() && fields[4].Exists()
 }
 
 func responsesSSEDataPayload(frame []byte) ([]byte, bool) {
@@ -584,6 +660,26 @@ func responsesSSEFrameWithData(frame, payload []byte) []byte {
 	}
 	for _, line := range bytes.Split(payload, []byte("\n")) {
 		out.WriteString("data: ")
+		out.Write(line)
+		out.WriteByte('\n')
+	}
+	out.WriteByte('\n')
+	return out.Bytes()
+}
+
+func responsesSSEFrameWithEvent(frame []byte, eventName string) []byte {
+	var out bytes.Buffer
+	if eventName != "" && !strings.ContainsAny(eventName, "\r\n") {
+		out.WriteString("event: ")
+		out.WriteString(eventName)
+		out.WriteByte('\n')
+	}
+	for _, line := range bytes.Split(frame, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) == 0 || bytes.HasPrefix(trimmed, []byte("event:")) {
+			continue
+		}
 		out.Write(line)
 		out.WriteByte('\n')
 	}
@@ -819,6 +915,7 @@ func responsesSSEDataEndsInsideJSONString(chunk []byte) bool {
 type OpenAIResponsesAPIHandler struct {
 	*handlers.BaseAPIHandler
 	AccessManager *sdkaccess.Manager
+	videos        *codexvideo.Store
 }
 
 // NewOpenAIResponsesAPIHandler creates a new OpenAIResponses API handlers instance.
@@ -832,6 +929,7 @@ type OpenAIResponsesAPIHandler struct {
 func NewOpenAIResponsesAPIHandler(apiHandlers *handlers.BaseAPIHandler) *OpenAIResponsesAPIHandler {
 	return &OpenAIResponsesAPIHandler{
 		BaseAPIHandler: apiHandlers,
+		videos:         codexvideo.NewStore(),
 	}
 }
 
@@ -883,6 +981,7 @@ func (h *OpenAIResponsesAPIHandler) prepareCodexMultiAgentV2ToolsDoc(c *gin.Cont
 		requestHeaders,
 		cfg.Client.Codex.OptimizeMultiAgentV2,
 		homeEnabled,
+		cfg.Client.Codex.ExtraUserAgents...,
 	)
 	if prepared && c != nil {
 		c.Set(multiagentv2.CodexMultiAgentV2ToolsPreparedContextKey, true)
@@ -962,6 +1061,9 @@ func (h *OpenAIResponsesAPIHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	if h.handleVideo(c, rawJSON) {
+		return
+	}
 	rawJSON = h.prepareCodexRequestPayload(c, rawJSON)
 
 	// Check if the client requested a streaming response.
@@ -1118,8 +1220,10 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 		return
 	}
 	upstreamHeaders = resolvedHeaders
+	waitKeepAliveC, canWriteWaitKeepAlive, stopWaitKeepAlive := h.StartContinuityWaitKeepAliveForPeek(c, keepAliveC)
+	defer stopWaitKeepAlive()
 
-	isCodexClient := isCodexResponsesClientRequest(c)
+	isCodexClient := isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...)
 	failureEvent := "error"
 	if isCodexClient {
 		failureEvent = "response.failed"
@@ -1142,6 +1246,7 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 			framer.Flush(&initialOutput)
 			if committed || framer.dataFrames > 0 {
 				stopKeepAlive()
+				stopWaitKeepAlive()
 				safeErrMsg := sanitizeResponsesStreamErrorMessage(errMsg)
 				commitSSE()
 				if initialOutput.Len() > 0 {
@@ -1193,6 +1298,7 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 
 				if committed || framer.dataFrames > 0 {
 					stopKeepAlive()
+					stopWaitKeepAlive()
 					commitSSE()
 					if initialOutput.Len() > 0 {
 						if errWrite := writeResponsesSSEChunk(c.Writer, initialOutput.Bytes()); errWrite != nil {
@@ -1236,6 +1342,7 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 			}
 
 			stopKeepAlive()
+			stopWaitKeepAlive()
 			commitSSE()
 			if errWrite := writeResponsesSSEChunk(c.Writer, initialOutput.Bytes()); errWrite != nil {
 				cliCancel(errWrite)
@@ -1253,6 +1360,10 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 
 			h.forwardResponsesStream(c, flusher, func(err error) { cliCancel(err) }, dataChan, errChan, framer)
 			return
+		case <-waitKeepAliveC:
+			if canWriteWaitKeepAlive() && !writeKeepAlive() {
+				return
+			}
 		case <-keepAliveC:
 			if !writeKeepAlive() {
 				return
@@ -1261,12 +1372,24 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 	}
 }
 
-// isCodexResponsesClientRequest limits the alternate terminal event to official Codex clients.
-func isCodexResponsesClientRequest(c *gin.Context) bool {
+func (h *OpenAIResponsesAPIHandler) codexExtraUserAgents() []string {
+	if h == nil {
+		return nil
+	}
+	if cfg := h.CurrentConfig(); cfg != nil {
+		return cfg.Client.Codex.ExtraUserAgents
+	}
+	return nil
+}
+
+// isCodexResponsesClientRequest reports whether the request originates from a Codex client,
+// including configured extra User-Agents or launches with a custom originator that still
+// send Codex-specific headers.
+func isCodexResponsesClientRequest(c *gin.Context, extraUserAgents ...string) bool {
 	if c == nil || c.Request == nil {
 		return false
 	}
-	if multiagentv2.IsCodexClientUserAgent(c.GetHeader("User-Agent")) {
+	if multiagentv2.IsCodexClientUserAgent(c.GetHeader("User-Agent"), extraUserAgents...) {
 		return true
 	}
 
@@ -1274,8 +1397,13 @@ func isCodexResponsesClientRequest(c *gin.Context) bool {
 	case "codex desktop", "codex-tui", "codex_cli_rs":
 		return true
 	default:
-		return strings.HasPrefix(originator, "codex desktop/") || strings.HasPrefix(originator, "codex-tui/") || strings.HasPrefix(originator, "codex_cli_rs/")
+		if strings.HasPrefix(originator, "codex desktop/") || strings.HasPrefix(originator, "codex-tui/") || strings.HasPrefix(originator, "codex_cli_rs/") || internalconfig.MatchCodexExtraOriginator(originator, extraUserAgents) {
+			return true
+		}
 	}
+
+	return strings.TrimSpace(c.GetHeader("X-Codex-Window-Id")) != "" ||
+		strings.TrimSpace(c.GetHeader("X-Codex-Turn-Metadata")) != ""
 }
 
 const (
@@ -1284,7 +1412,7 @@ const (
 )
 
 var (
-	responsesStreamSensitiveValuePattern = regexp.MustCompile(`(?i)((?:"?(?:api[_-]?key|access[_-]?token|token|authorization|secret)"?)\s*[=:]\s*"?)([^\s"&,;}]+)`)
+	responsesStreamSensitiveValuePattern = regexp.MustCompile(`(?i)((?:"?(?:api[_-]?key|access[_-]?token|token|authorization|secret)"?)\s*[=:]\s*"?(?:Bearer\s+)?)([^\s"&,;}]+)`)
 	responsesStreamBearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
 )
 
@@ -1369,6 +1497,11 @@ func responsesStreamErrorText(errMsg *interfaces.ErrorMessage, status int) strin
 			errorNode, hasError = resp["error"].(map[string]any)
 		}
 	}
+	if !hasError {
+		if bodyMap, ok := root["body"].(map[string]any); ok {
+			errorNode, hasError = bodyMap["error"].(map[string]any)
+		}
+	}
 
 	if hasError {
 		cleanedError := sanitizeResponsesStreamErrorNode(errorNode)
@@ -1446,7 +1579,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 	if framer == nil {
 		framer = &responsesSSEFramer{}
 	}
-	if isCodexResponsesClientRequest(c) {
+	if isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...) {
 		framer.failureEvent = "response.failed"
 		framer.isCodexClient = true
 	} else {
@@ -1474,6 +1607,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 		if errMsg.StatusCode > 0 {
 			status = errMsg.StatusCode
 		}
+		status, _ = h.ResolveCooldownStatusCode(status, errMsg.Error)
 		errText := responsesStreamErrorText(errMsg, status)
 		h.logResponsesStreamError(c, framer, errMsg)
 		if framer.terminalEvent != "" {
@@ -1486,7 +1620,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 		if origSeq := ojson.Get(errText, "sequence_number"); origSeq.Exists() {
 			seq = int(origSeq.Int())
 		}
-		if isCodexResponsesClientRequest(c) {
+		if isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...) {
 			chunk := handlers.BuildOpenAIResponsesStreamFailedChunk(status, errText, seq)
 			_, _ = fmt.Fprintf(c.Writer, "\nevent: response.failed\ndata: %s\n\n", string(chunk))
 			return
