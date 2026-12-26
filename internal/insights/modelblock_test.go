@@ -171,3 +171,16 @@ func TestCreditsReasonSurvivesThinkingSuffix(t *testing.T) {
 		t.Errorf("blocks = %+v, want Fable needing credits", summary.ModelBlocks)
 	}
 }
+
+// A short pause on one model is over in a moment and is not an account error.
+func TestBriefModelPauseIsNamed(t *testing.T) {
+	for name, err := range map[string]*coreauth.Error{
+		"turn limit":     {Code: coreauth.ErrorCodeTransientRateLimit, HTTPStatus: http.StatusTooManyRequests, Message: `{"error":{"code":"turn_rate_limit_exceeded","message":"slow down"}}`},
+		"upstream error": {HTTPStatus: http.StatusServiceUnavailable, Message: "overloaded"},
+	} {
+		summary, quota := statusAfter(t, coreauth.Result{Model: "claude-opus-5-6", Success: true}, coreauth.Result{Model: "claude-fable-5-2", Error: err})
+		if summary.Status != "active" || quota.Status != "active" || len(summary.ModelBlocks) != 1 || summary.ModelBlocks[0].Reason != "paused" {
+			t.Errorf("%s: status = %q and %q, blocks %+v, want active with Fable paused", name, summary.Status, quota.Status, summary.ModelBlocks)
+		}
+	}
+}

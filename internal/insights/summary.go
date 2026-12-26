@@ -72,7 +72,8 @@ type Account struct {
 
 // ModelBlock is one model an otherwise usable account cannot serve until Until.
 // Reason is "credits" (the plan needs paid credits for it), "limit" (its own
-// limit is used up) or "unavailable" (the account is not offered it).
+// limit is used up), "unavailable" (the account is not offered it) or "paused"
+// (a brief upstream error or rate limit).
 type ModelBlock struct {
 	Model  string    `json:"model"`
 	Until  time.Time `json:"until"`
@@ -325,6 +326,8 @@ func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (status, detail
 			blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, Reason: why})
 		case c.Reason == "model_not_supported" || c.Reason == "not_found":
 			blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, Reason: "unavailable"})
+		case strings.HasPrefix(c.Reason, "transient_"):
+			blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, Reason: "paused"})
 		default:
 			failing = failing || markedFailing
 		}

@@ -446,7 +446,7 @@ function modelName(id) {
 // Models a working account cannot serve right now, named so the account itself
 // does not look stopped.
 function modelBlocks(a) {
-  const text = (b) => modelName(b.model) + ({ credits: " needs paid credits", unavailable: " not available" }[b.reason] || " at its limit");
+  const text = (b) => modelName(b.model) + ({ credits: " needs paid credits", unavailable: " not available", paused: " paused briefly" }[b.reason] || " at its limit");
   const blocks = a.modelBlocks || [];
   if (!blocks.length) return "";
   const title = blocks.map((b) => `${text(b)} · next try ${when(b.until)}`).join("\n") + "\nOther models still work.";
