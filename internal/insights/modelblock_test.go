@@ -63,7 +63,7 @@ func TestModelLimitNamesTheModelAndKeepsAccountActive(t *testing.T) {
 				t.Errorf("status = %q and %q, want active", summary.Status, quota.Status)
 			}
 			for view, blocks := range map[string][]ModelBlock{"summary": summary.ModelBlocks, "quota": quota.ModelBlocks} {
-				if len(blocks) != 1 || blocks[0].Model != "claude-fable-5-2" || !blocks[0].NeedsCredits || !blocks[0].Until.After(time.Now()) {
+				if len(blocks) != 1 || blocks[0].Model != "claude-fable-5-2" || blocks[0].Reason != "credits" || !blocks[0].Until.After(time.Now()) {
 					t.Errorf("%s blocks = %+v, want Fable needing credits", view, blocks)
 				}
 			}
@@ -73,7 +73,7 @@ func TestModelLimitNamesTheModelAndKeepsAccountActive(t *testing.T) {
 
 func TestModelLimitWithoutCreditsMessage(t *testing.T) {
 	summary, _ := statusAfter(t, limited("claude-fable-5-2", "This model's weekly limit was reached.", false))
-	if summary.Status != "active" || len(summary.ModelBlocks) != 1 || summary.ModelBlocks[0].NeedsCredits {
+	if summary.Status != "active" || len(summary.ModelBlocks) != 1 || summary.ModelBlocks[0].Reason != "limit" {
 		t.Errorf("account = %q %+v, want active with a plain Fable limit", summary.Status, summary.ModelBlocks)
 	}
 }
@@ -138,12 +138,36 @@ func TestOnlySharedWindowsLimitTheAccount(t *testing.T) {
 	}{
 		"claude model window":  {"claude", claude("1.02", "0.73", "allowed"), "active"},
 		"claude shared window": {"claude", claude("1.02", "1.0", "rejected"), "limited"},
-		"codex model window":   {"codex", codex("34"), "active"},
-		"codex shared window":  {"codex", codex("100"), "limited"},
+		"claude overage refusal": {"claude", map[string]string{
+			"Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-Representative-Claim": "overage",
+			"Anthropic-Ratelimit-Unified-Overage-Status": "allowed", "Anthropic-Ratelimit-Unified-Overage-Utilization": "0.11",
+		}, "active"},
+		"claude paid extra usage spent": {"claude", map[string]string{
+			"Anthropic-Ratelimit-Unified-Status": "allowed", "Anthropic-Ratelimit-Unified-7d-Utilization": "0.4", "Anthropic-Ratelimit-Unified-Overage-Utilization": "1.0",
+		}, "active"},
+		"codex model window":  {"codex", codex("34"), "active"},
+		"codex shared window": {"codex", codex("100"), "limited"},
 	} {
 		a := &coreauth.Auth{ID: "a", Provider: tc.provider, Status: coreauth.StatusActive, Quota: coreauth.QuotaState{ObservedAt: time.Now(), Signals: tc.signals}}
 		if summary, quota := viewsOf(t, a, time.Now()); summary.Status != tc.want || quota.Status != tc.want {
 			t.Errorf("%s: status = %q and %q, want %q", name, summary.Status, quota.Status, tc.want)
 		}
+	}
+}
+
+// A model the plan or upstream does not offer is that model's problem only.
+func TestUnsupportedModelIsNamed(t *testing.T) {
+	summary, quota := statusAfter(t, coreauth.Result{Model: "claude-opus-5-6", Success: true},
+		coreauth.Result{Model: "claude-fable-5-2", Error: &coreauth.Error{HTTPStatus: http.StatusBadRequest, Message: "The requested model is not supported."}})
+	if summary.Status != "active" || quota.Status != "active" || len(summary.ModelBlocks) != 1 || summary.ModelBlocks[0].Reason != "unavailable" {
+		t.Errorf("status = %q and %q, blocks %+v, want active with Fable unavailable", summary.Status, quota.Status, summary.ModelBlocks)
+	}
+}
+
+func TestCreditsReasonSurvivesThinkingSuffix(t *testing.T) {
+	a := authAfter(t, limited("claude-fable-5-2", "Usage credits are required for this model.", false))
+	a.ModelStates = map[string]*coreauth.ModelState{"claude-fable-5-2(high)": a.ModelStates["claude-fable-5-2"]}
+	if summary, _ := viewsOf(t, a, time.Now()); len(summary.ModelBlocks) != 1 || summary.ModelBlocks[0].Reason != "credits" {
+		t.Errorf("blocks = %+v, want Fable needing credits", summary.ModelBlocks)
 	}
 }
