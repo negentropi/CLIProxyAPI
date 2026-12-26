@@ -299,33 +299,37 @@ func displayLabel(a *coreauth.Auth) string {
 const maxStatusDetail = 160
 
 // accountStatus describes the account as a whole, plus any single models it
-// cannot serve. The engine copies a model's limit onto the account's own quota
-// and availability fields, so those alone cannot tell the two apart.
+// cannot serve. The engine copies a model's failure onto the account's own
+// fields and leaves it there after the wait is over, so once models have records
+// those fields alone cannot say whether the account itself is stopped.
 func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (status, detail string, until *time.Time, blocks []ModelBlock) {
 	if a.Disabled || a.Status == coreauth.StatusDisabled {
 		return "disabled", "", nil, nil
 	}
-	otherFailure := a.RequiresSignIn
-	for _, c := range coreauth.CooldownSnapshotForAuth(a, now) {
-		if c.Reason != "quota" && c.Reason != "credential_quota" {
-			otherFailure = true
-			continue
-		}
-		if c.Scope == "credential" {
-			return "cooldown", c.Reason, &c.RetryAt, nil
-		}
-		blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, NeedsCredits: needsCredits(a.ModelStates[c.ModelKey])})
-	}
 	// Asking the picker about a model with no record of its own leaves only what
 	// blocks the whole account.
-	accountBlocked, _, _ := coreauth.ModelAvailability(a, "insights-unrecorded-model", now)
+	blocked, reason, next := coreauth.ModelAvailability(a, "insights-unrecorded-model", now)
+	markedFailing := a.Status == coreauth.StatusError || a.Unavailable
+	failing := a.RequiresSignIn || (blocked && reason != "cooldown" && markedFailing) || (len(a.ModelStates) == 0 && !blocked && markedFailing)
+	for _, c := range coreauth.CooldownSnapshotForAuth(a, now) {
+		switch {
+		case c.Scope != "model" || c.Reason == "credential_quota":
+			// The account's own limit, or the copy of it kept on each model.
+		case c.Reason == "quota":
+			blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, NeedsCredits: needsCredits(a, c.ModelKey)})
+		default:
+			failing = failing || markedFailing
+		}
+	}
 	switch {
-	case accountBlocked || ((len(blocks) == 0 || otherFailure) && (a.Status == coreauth.StatusError || a.Unavailable)):
+	case failing:
 		if a.NextRetryAfter.After(now) {
 			t := a.NextRetryAfter
 			until = &t
 		}
-		return "error", truncate(a.StatusMessage), until, blocks
+		return "error", truncate(a.StatusMessage), until, nil
+	case blocked && reason == "cooldown":
+		return "cooldown", truncate(a.Quota.Reason), &next, nil
 	case quota.Status == QuotaLimited:
 		return "limited", "", nil, blocks
 	default:
@@ -334,9 +338,18 @@ func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (status, detail
 }
 
 // needsCredits reports whether the model was refused because the plan does not
-// include it, rather than because a limit was used up.
-func needsCredits(state *coreauth.ModelState) bool {
-	return state != nil && state.LastError != nil && strings.Contains(strings.ToLower(state.LastError.Message), "credits are required")
+// include it, rather than because a limit was used up. Records may be keyed
+// with a thinking suffix, as in "model(high)".
+func needsCredits(a *coreauth.Auth, model string) bool {
+	for key, state := range a.ModelStates {
+		if name, _, _ := strings.Cut(key, "("); name != model || state == nil || state.LastError == nil {
+			continue
+		}
+		if strings.Contains(strings.ToLower(state.LastError.Message), "credits are required") {
+			return true
+		}
+	}
+	return false
 }
 
 func truncate(s string) string {

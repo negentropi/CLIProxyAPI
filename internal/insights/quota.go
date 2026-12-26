@@ -17,6 +17,8 @@ type QuotaWindow struct {
 	UsedPercent   float64    `json:"usedPercent"`
 	ResetsAt      *time.Time `json:"resetsAt,omitempty"`
 	WindowMinutes int        `json:"windowMinutes,omitempty"`
+	// oneModel marks a window that limits a single model, not the account.
+	oneModel bool
 }
 
 // Quota is the last plan quota snapshot observed on upstream response headers.
@@ -27,7 +29,7 @@ type Quota struct {
 	ObservedAt *time.Time    `json:"observedAt,omitempty"`
 }
 
-// QuotaStatus summarizes how close an account is to its plan limit.
+// QuotaStatus summarizes how close an account is to the limits all its models share.
 type QuotaStatus string
 
 const (
@@ -92,8 +94,11 @@ func claudeWindows(signals map[string]string) ([]QuotaWindow, QuotaStatus) {
 		switch {
 		case claim == "5h":
 			window.WindowMinutes = 300
-		case claim == "7d" || strings.HasPrefix(claim, "7d_"):
+		case claim == "7d":
 			window.WindowMinutes = 7 * 24 * 60
+		case strings.HasPrefix(claim, "7d_"):
+			window.WindowMinutes = 7 * 24 * 60
+			window.oneModel = true
 		}
 		windows = append(windows, window)
 	}
@@ -106,8 +111,29 @@ func claudeWindows(signals map[string]string) ([]QuotaWindow, QuotaStatus) {
 		status = QuotaWarning
 	case "rejected":
 		status = QuotaLimited
+		// The overall verdict covers the request's own model too.
+		if claudeRejectedOneModel(signals) {
+			status = statusFromWindows(windows)
+		}
 	}
 	return windows, status
+}
+
+// claudeRejectedOneModel reports whether a model's own weekly claim was
+// rejected while neither shared claim was.
+func claudeRejectedOneModel(signals map[string]string) bool {
+	one := false
+	for key, value := range signals {
+		claim, ok := strings.CutPrefix(key, claudeUnifiedPrefix)
+		if !ok || value != "rejected" {
+			continue
+		}
+		if claim == "5h-status" || claim == "7d-status" {
+			return false
+		}
+		one = one || (strings.HasPrefix(claim, "7d_") && strings.HasSuffix(claim, "-status"))
+	}
+	return one
 }
 
 // claudeClaimName names a unified-ratelimit claim. Names are persisted with each
@@ -167,6 +193,7 @@ func codexWindows(signals map[string]string, observedAt time.Time) ([]QuotaWindo
 				label = strings.TrimPrefix(namespace, "additional-")
 			}
 			window.Name = label + " " + window.Name
+			window.oneModel = true
 		}
 		windows = append(windows, window)
 	}
@@ -215,6 +242,9 @@ func sortWindows(windows []QuotaWindow) {
 func statusFromWindows(windows []QuotaWindow) QuotaStatus {
 	status := QuotaOK
 	for _, window := range windows {
+		if window.oneModel {
+			continue
+		}
 		if window.UsedPercent >= 100 {
 			return QuotaLimited
 		}

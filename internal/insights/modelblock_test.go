@@ -13,6 +13,11 @@ import (
 // insights views describe the account.
 func statusAfter(t *testing.T, results ...coreauth.Result) (Account, QuotaAccount) {
 	t.Helper()
+	return viewsOf(t, authAfter(t, results...), time.Now())
+}
+
+func authAfter(t *testing.T, results ...coreauth.Result) *coreauth.Auth {
+	t.Helper()
 	manager := coreauth.NewManager(nil, nil, nil)
 	if _, err := manager.Register(context.Background(), &coreauth.Auth{ID: "a", Provider: "claude", Status: coreauth.StatusActive}); err != nil {
 		t.Fatal(err)
@@ -21,11 +26,17 @@ func statusAfter(t *testing.T, results ...coreauth.Result) (Account, QuotaAccoun
 		result.AuthID, result.Provider = "a", "claude"
 		manager.MarkResult(context.Background(), result)
 	}
+	a, _ := manager.GetByID("a")
+	return a
+}
+
+func viewsOf(t *testing.T, a *coreauth.Auth, now time.Time) (Account, QuotaAccount) {
+	t.Helper()
 	store := newStore("", time.Now)
 	t.Cleanup(store.Close)
-	now := time.Now()
-	summary := store.Summary("24h", manager.List(), now)
-	quota := store.QuotaView(QuotaQuery{Provider: "claude"}, manager.List(), refreshState{}, now)
+	auths := []*coreauth.Auth{a}
+	summary := store.Summary("24h", auths, now)
+	quota := store.QuotaView(QuotaQuery{Provider: a.Provider}, auths, refreshState{}, now)
 	if len(summary.Accounts) != 1 || len(quota.Accounts) != 1 {
 		t.Fatalf("accounts = %d and %d, want one in each view", len(summary.Accounts), len(quota.Accounts))
 	}
@@ -79,12 +90,60 @@ func TestAccountLimitStillShowsCooldown(t *testing.T) {
 	}
 }
 
-// A signed-out account stays an error even if one of its models was limited first.
-func TestSignedOutAccountStaysErrorDespiteModelLimit(t *testing.T) {
-	summary, _ := statusAfter(t,
-		limited("claude-fable-5-2", "Usage credits are required for this model.", false),
-		coreauth.Result{Model: "claude-opus-5-6", Error: &coreauth.Error{Code: "invalid_grant", HTTPStatus: http.StatusUnauthorized, Message: "invalid_grant"}})
-	if summary.Status != "error" {
-		t.Errorf("status = %q, want error", summary.Status)
+// Once the wait is over the picker tries the model again, so nothing is wrong
+// with the account even before the next request succeeds.
+func TestAccountStaysActiveAfterModelLimitExpires(t *testing.T) {
+	a := authAfter(t, coreauth.Result{Model: "claude-opus-5-6", Success: true}, limited("claude-fable-5-2", "Usage credits are required for this model.", false))
+	summary, quota := viewsOf(t, a, time.Now().Add(6*24*time.Hour))
+	if summary.Status != "active" || quota.Status != "active" || len(summary.ModelBlocks) != 0 {
+		t.Errorf("status = %q and %q, blocks %+v, want active without blocks", summary.Status, quota.Status, summary.ModelBlocks)
+	}
+}
+
+// A signed-out account cannot serve anything, whatever was limited before.
+func TestSignedOutAccountIsAnError(t *testing.T) {
+	for name, wholeAccount := range map[string]bool{"after a model limit": false, "after an account limit": true} {
+		a := authAfter(t, limited("claude-fable-5-2", "Usage credits are required for this model.", wholeAccount))
+		a.RequiresSignIn = true
+		summary, quota := viewsOf(t, a, time.Now())
+		if summary.Status != "error" || quota.Status != "error" || len(summary.ModelBlocks) != 0 {
+			t.Errorf("%s: status = %q and %q, blocks %+v, want error without blocks", name, summary.Status, quota.Status, summary.ModelBlocks)
+		}
+	}
+	rejected := authAfter(t, coreauth.Result{Model: "claude-opus-5-6", Error: &coreauth.Error{HTTPStatus: http.StatusUnauthorized, Message: "unauthorized"}})
+	if summary, _ := viewsOf(t, rejected, time.Now()); summary.Status != "error" {
+		t.Errorf("rejected login: status = %q, want error", summary.Status)
+	}
+}
+
+// Headers about one model's own window say nothing about the shared limits.
+func TestOnlySharedWindowsLimitTheAccount(t *testing.T) {
+	claude := func(modelUse, weeklyUse, weeklyStatus string) map[string]string {
+		return map[string]string{
+			"Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-5h-Utilization": "0.23",
+			"Anthropic-Ratelimit-Unified-7d-Utilization": weeklyUse, "Anthropic-Ratelimit-Unified-7d-Status": weeklyStatus,
+			"Anthropic-Ratelimit-Unified-7d_oi-Utilization": modelUse, "Anthropic-Ratelimit-Unified-7d_oi-Status": "rejected",
+		}
+	}
+	codex := func(shared string) map[string]string {
+		return map[string]string{
+			"X-Codex-Primary-Used-Percent": shared, "X-Codex-Primary-Window-Minutes": "10080",
+			"X-Codex-Bengalfox-Primary-Used-Percent": "100", "X-Codex-Bengalfox-Primary-Window-Minutes": "10080",
+		}
+	}
+	for name, tc := range map[string]struct {
+		provider string
+		signals  map[string]string
+		want     string
+	}{
+		"claude model window":  {"claude", claude("1.02", "0.73", "allowed"), "active"},
+		"claude shared window": {"claude", claude("1.02", "1.0", "rejected"), "limited"},
+		"codex model window":   {"codex", codex("34"), "active"},
+		"codex shared window":  {"codex", codex("100"), "limited"},
+	} {
+		a := &coreauth.Auth{ID: "a", Provider: tc.provider, Status: coreauth.StatusActive, Quota: coreauth.QuotaState{ObservedAt: time.Now(), Signals: tc.signals}}
+		if summary, quota := viewsOf(t, a, time.Now()); summary.Status != tc.want || quota.Status != tc.want {
+			t.Errorf("%s: status = %q and %q, want %q", name, summary.Status, quota.Status, tc.want)
+		}
 	}
 }
