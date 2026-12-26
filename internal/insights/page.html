@@ -195,6 +195,7 @@ tr:hover .pick, tr:focus-within .pick, .pick:not(:checked) { opacity: 1; }
 .who .meta .st { font-weight: 550; }
 .who .err { color: var(--critical); font-size: 13px; font-weight: 550; margin-top: 3px; cursor: default; }
 .who .meta { overflow: hidden; }
+.blocks { margin-top: 3px; font-size: 13px; color: var(--serious); }
 .wcell { padding-right: 28px !important; }
 .wtop { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .wtop b { font-weight: 650; font-variant-numeric: tabular-nums; font-size: 17px; }
@@ -437,6 +438,20 @@ const STATUS = {
   disabled: { label: "Disabled", color: "--muted",    icon: '<circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.6"/>' },
   removed:  { label: "Removed",  color: "--muted",    icon: '<path d="M2 5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>' },
 };
+// "claude-fable-5-2" reads as "Fable 5.2"; other providers' ids stay as they are.
+function modelName(id) {
+  const m = /^claude-([a-z]+)-(\d+(?:-\d{1,2})?)(?:-\d{8})?$/.exec(id);
+  return m ? m[1][0].toUpperCase() + m[1].slice(1) + " " + m[2].replace("-", ".") : id;
+}
+// Models a working account cannot serve right now, named so the account itself
+// does not look stopped.
+function modelBlocks(a) {
+  const text = (b) => modelName(b.model) + (b.needsCredits ? " needs paid credits" : " at its limit");
+  const blocks = a.modelBlocks || [];
+  if (!blocks.length) return "";
+  const title = blocks.map((b) => `${text(b)} · next try ${when(b.until)}`).join("\n") + "\nOther models still work.";
+  return `<div class="blocks" title="${esc(title)}">${esc(blocks.length > 2 ? blocks.length + " models blocked" : blocks.map(text).join(" · "))}</div>`;
+}
 function statusPill(a) {
   const s = STATUS[a.status] || STATUS.active;
   let text = s.label;
@@ -632,7 +647,7 @@ function noQuotaTable(p) {
   const rows = accounts.map((a) => `<tr class="${a.status === "disabled" ? "out" : ""}">
       <td class="keep"><div class="who"><div style="min-width:0"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div>
         <div class="meta">${providerIcon(p)}<span>${esc(providerName(p))}</span><span>·</span><span>${a.lastUsedAt ? "used " + esc(ago(a.lastUsedAt)) : "not used yet"}</span></div></div></div></td>
-      <td>${statusPill(a)}</td>
+      <td>${statusPill(a)}${modelBlocks(a)}</td>
       <td class="act keep">${reloginButton(a, p)}</td>
     </tr>`).join("");
   wrap.innerHTML = `<div class="acct-head"><span class="name">${providerIcon(p)}${esc(providerName(p))} <span class="muted" style="font-weight:450">${accounts.length}</span></span>` +
@@ -1068,7 +1083,7 @@ function accountsTable(v) {
     return `<tr class="${a.excluded || a.status === "disabled" ? "out" : ""}">
       <td class="keep"><div class="who">${pick}<div style="min-width:0"><div class="name" title="${esc(who(a.email || a.displayLabel))}">${esc(who(a.displayLabel))}</div>
         <div class="meta">${meta.join("<span>·</span>")}</div>
-        ${errLine}${a.refreshError ? `<div class="err" title="${esc(who(a.refreshErrorDetail || a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
+        ${modelBlocks(a)}${errLine}${a.refreshError ? `<div class="err" title="${esc(who(a.refreshErrorDetail || a.refreshError))}">Refresh failed: ${esc(who(a.refreshError))}</div>` : ""}</div></div></td>
       ${winCells}
       <td>${runway}</td>${extrasCell}
       <td class="act keep">${a.status !== "disabled" ? `<button class="btn${refreshing ? " busy" : ""}" type="button" data-refresh="${esc(a.id)}" aria-label="${refreshing ? "Refreshing" : "Refresh quota for"} ${esc(who(a.displayLabel))}" ${refreshing ? "disabled" : ""}>${REFRESH_ICON}<span class="lbl">${refreshing ? "Refreshing…" : "Refresh quota"}</span></button>` : ""}</td>
@@ -1275,7 +1290,7 @@ function card(a, colors) {
   const swatch = colors.has(a.id) ? `<i class="sw" style="background:${color}" title="Chart color"></i>` : "";
   return `<article class="panel card${idle ? " idle" : ""}">
     <div class="card-head"><div class="prov" title="${esc(providerName(a.provider))}">${providerIcon(a.provider)}</div>
-      <div class="who"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div><div class="meta">${esc(providerName(a.provider))} · ${esc(who(a.id))}</div></div>${swatch}${statusPill(a)}</div>
+      <div class="who"><div class="name" title="${esc(who(a.label))}">${esc(who(a.label))}</div><div class="meta">${esc(providerName(a.provider))} · ${esc(who(a.id))}</div>${modelBlocks(a)}</div>${swatch}${statusPill(a)}</div>
     <div class="stats-u">
       <div class="stat"><div class="k">Requests</div><div class="v">${compact(a.requests)}</div></div>
       <div class="stat"><div class="k">Tokens</div><div class="v">${compact(t.total)}</div></div>

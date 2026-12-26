@@ -100,6 +100,7 @@ type QuotaAccount struct {
 	Status             string          `json:"status"`
 	StatusDetail       string          `json:"statusDetail,omitempty"`
 	StatusDetailRaw    string          `json:"statusDetailRaw,omitempty"`
+	ModelBlocks        []ModelBlock    `json:"modelBlocks,omitempty"`
 	Plan               string          `json:"plan,omitempty"`
 	InPool             bool            `json:"inPool"`
 	Excluded           bool            `json:"excluded"`
@@ -186,7 +187,7 @@ func (s *Store) QuotaView(q QuotaQuery, auths []*coreauth.Auth, refresh refreshS
 			row.Email = email
 		}
 		var detail string
-		row.Status, detail, _ = accountStatus(a, quota, now)
+		row.Status, detail, _, row.ModelBlocks = accountStatus(a, quota, now)
 		if row.Status == "error" {
 			row.StatusDetail, row.StatusDetailRaw = readableError(detail), detail
 		}

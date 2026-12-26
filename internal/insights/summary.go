@@ -59,6 +59,7 @@ type Account struct {
 	Status       string       `json:"status"`
 	StatusDetail string       `json:"statusDetail,omitempty"`
 	StatusUntil  *time.Time   `json:"statusUntil,omitempty"`
+	ModelBlocks  []ModelBlock `json:"modelBlocks,omitempty"`
 	Quota        Quota        `json:"quota"`
 	Requests     int64        `json:"requests"`
 	Failures     int64        `json:"failures"`
@@ -67,6 +68,13 @@ type Account struct {
 	LastUsedAt   *time.Time   `json:"lastUsedAt,omitempty"`
 	Series       []int64      `json:"series"`
 	TopModels    []ModelUsage `json:"topModels"`
+}
+
+// ModelBlock is one model an otherwise usable account cannot serve until Until.
+type ModelBlock struct {
+	Model        string    `json:"model"`
+	Until        time.Time `json:"until"`
+	NeedsCredits bool      `json:"needsCredits,omitempty"`
 }
 
 type ModelUsage struct {
@@ -113,7 +121,7 @@ func (s *Store) Summary(rangeName string, auths []*coreauth.Auth, now time.Time)
 		provider := strings.ToLower(strings.TrimSpace(a.Provider))
 		quota := normalizeQuota(provider, a.Quota)
 		account := Account{ID: a.ID, Provider: provider, Label: accountLabel(a), Quota: quota}
-		account.Status, account.StatusDetail, account.StatusUntil = accountStatus(a, quota, now)
+		account.Status, account.StatusDetail, account.StatusUntil, account.ModelBlocks = accountStatus(a, quota, now)
 		out.Accounts = append(out.Accounts, account)
 	}
 	for id, agg := range aggs {
@@ -290,25 +298,45 @@ func displayLabel(a *coreauth.Auth) string {
 
 const maxStatusDetail = 160
 
-func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (string, string, *time.Time) {
+// accountStatus describes the account as a whole, plus any single models it
+// cannot serve. The engine copies a model's limit onto the account's own quota
+// and availability fields, so those alone cannot tell the two apart.
+func accountStatus(a *coreauth.Auth, quota Quota, now time.Time) (status, detail string, until *time.Time, blocks []ModelBlock) {
+	if a.Disabled || a.Status == coreauth.StatusDisabled {
+		return "disabled", "", nil, nil
+	}
+	otherFailure := a.RequiresSignIn
+	for _, c := range coreauth.CooldownSnapshotForAuth(a, now) {
+		if c.Reason != "quota" && c.Reason != "credential_quota" {
+			otherFailure = true
+			continue
+		}
+		if c.Scope == "credential" {
+			return "cooldown", c.Reason, &c.RetryAt, nil
+		}
+		blocks = append(blocks, ModelBlock{Model: c.ModelKey, Until: c.RetryAt, NeedsCredits: needsCredits(a.ModelStates[c.ModelKey])})
+	}
+	// Asking the picker about a model with no record of its own leaves only what
+	// blocks the whole account.
+	accountBlocked, _, _ := coreauth.ModelAvailability(a, "insights-unrecorded-model", now)
 	switch {
-	case a.Disabled || a.Status == coreauth.StatusDisabled:
-		return "disabled", "", nil
-	case a.Quota.Exceeded && a.Quota.NextRecoverAt.After(now):
-		until := a.Quota.NextRecoverAt
-		return "cooldown", truncate(a.Quota.Reason), &until
-	case a.Status == coreauth.StatusError || a.Unavailable:
-		var until *time.Time
+	case accountBlocked || ((len(blocks) == 0 || otherFailure) && (a.Status == coreauth.StatusError || a.Unavailable)):
 		if a.NextRetryAfter.After(now) {
 			t := a.NextRetryAfter
 			until = &t
 		}
-		return "error", truncate(a.StatusMessage), until
+		return "error", truncate(a.StatusMessage), until, blocks
 	case quota.Status == QuotaLimited:
-		return "limited", "", nil
+		return "limited", "", nil, blocks
 	default:
-		return "active", "", nil
+		return "active", "", nil, blocks
 	}
+}
+
+// needsCredits reports whether the model was refused because the plan does not
+// include it, rather than because a limit was used up.
+func needsCredits(state *coreauth.ModelState) bool {
+	return state != nil && state.LastError != nil && strings.Contains(strings.ToLower(state.LastError.Message), "credits are required")
 }
 
 func truncate(s string) string {
